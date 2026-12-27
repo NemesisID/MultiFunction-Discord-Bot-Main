@@ -33,9 +33,13 @@ function close(s){
 }
 export function checkListeners(g){
  const s=sessions.get(g.id)
- if(s&&!s.db.stay&&!g.channels.cache.get(s.channel)?.members.some(m=>!m.user.bot)){
-   delete s.db.playback;s.save();close(s)
- }
+ if(s&&!s.db.stay&&!g.channels.cache.get(s.channel)?.members.some(m=>!m.user.bot))hold(s)
+}
+// Bot dikeluarkan / channel dibubarkan: stop audio tapi simpan checkpoint antrean per server.
+function hold(s){
+ persist(s)
+ if(s.db.playback){s.db.playback.held=true;s.save()}
+ close(s)
 }
 async function pickNext(s){
  const last=s.history.at(-1)
@@ -109,14 +113,14 @@ async function connect(g,c,db,save,queue,prior={}){
    if(failed)return remoteFailure(s,reason)
    s.failures=0
    void advance(s)
- },()=>close(s))
+ },()=>{sessions.get(s.guild)===s?hold(s):close(s)})
  void advance(s)
  return s
 }
 export async function restore(g,db,save){
  if(!playbackEnabled()||!youtubeEnabled()||!lava.online())return
  const p=db.playback
- if(!p||sessions.has(g.id)||db.retryAt>Date.now())return
+ if(!p||p.held||sessions.has(g.id)||db.retryAt>Date.now())return
  const yt=p.yt||[]
  const tracks=yt.map(id=>lava.youtubeTrack({ytId:id})).filter(Boolean).map(t=>({...t}))
  if((p.ids?.length||yt.length)&&!tracks.length)return
@@ -208,8 +212,12 @@ export async function music(i,db,save,k=i.commandName){
      s=sessions.get(g.id)
      if(s&&s.channel!==c.id)return 'Kolega sudah aktif di ruang lain.'
      batch=[track]
-   }
-   if(g.members?.me&&!c.permissionsFor(g.members.me)?.has(['ViewChannel','Connect','Speak']))return 'Kolega perlu View Channel, Connect dan Speak di ruang ini.'
+     }
+     if(!s&&db.playback?.held){
+     const held=(db.playback.yt||[]).map(id=>lava.youtubeTrack({ytId:id})).filter(Boolean).map(t=>({...t}))
+     if(held.length)batch=[...held,...batch]
+     }
+     if(g.members?.me&&!c.permissionsFor(g.members.me)?.has(['ViewChannel','Connect','Speak']))return 'Kolega perlu View Channel, Connect dan Speak di ruang ini.'
    if((s?.queue.length||0)+batch.length>50)return 'Antrean penuh.'
    if(!youtubeEnabled()||batch.some(t=>!lava.isYouTubeTrack(t)))return 'Pencarian YouTube Music nonaktif.'
    if(!lava.online())return 'Lagu YouTube Music memerlukan node Lavalink yang terhubung.'

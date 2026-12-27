@@ -105,3 +105,44 @@ test('pemutar YouTube Music, favorit, playlist, DJ, 24/7 dan pemulihan',async t=
  await restarted.music(i,snapshot,save,'stop')
  assert.equal(restarted.status(g.id),undefined)
 })
+test('kick atau channel dibubarkan menyimpan checkpoint antrean',async t=>{
+ const node=fakeNode()
+ const remote=Object.assign(new EventEmitter(),{node,position:0,
+   async playTrack(body){this.emit('start',body)},async stopTrack(){},async setPaused(){},async update(b){Object.assign(this,b)}})
+ const proto=Shoukaku.prototype
+ t.mock.method(proto,'getIdealNode',()=>node)
+ const join=t.mock.method(proto,'joinVoiceChannel',async()=>remote)
+ t.mock.method(proto,'leaveVoiceChannel',async()=>{})
+ configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
+ const db={},save=()=>{}
+ const c={id:'voice2',type:2,members:[{user:{bot:false}}]}
+ const g={id:'guild2',channels:{cache:new Map([[c.id,c]])}}
+ const member={voice:{channel:c},permissions:{has:()=>true},roles:{cache:new Map()}}
+ const i={guild:g,guildId:g.id,channel:c,user:{id:'u',username:'u'},member,options:{}}
+ const optsFor=opts=>({getString:n=>opts[n],getInteger:n=>opts[n],getAttachment:()=>null,getRole:n=>opts[n]})
+ const run=async(k,opts={})=>{
+   i.options=optsFor(opts)
+   const result=await music(i,db,save,k)
+   await new Promise(done=>setImmediate(done))
+   return result
+ }
+ await run('play',{judul:'Midnight Cruiser'})
+ await run('play',{judul:'Space Echo'})
+ assert.deepEqual(db.playback.yt,['12345678901','22222222222'])
+ c.members=[]
+ checkListeners(g)
+ assert.equal(status(g.id),undefined)
+ assert.deepEqual(db.playback.yt,['12345678901','22222222222'])
+ assert.equal(db.playback.held,true)
+ const joins=join.mock.callCount()
+ await restore(g,db,save)
+ assert.equal(join.mock.callCount(),joins)
+ assert.match(await run('play',{judul:'kolega'}),/Masuk antrean/)
+ assert.equal(status(g.id).playing,'Midnight Cruiser · Kolega')
+ assert.deepEqual(status(g.id).queue,['YouTube Music · 22222222222','Sunrise · Kolega'])
+ remote.emit('closed')
+ await new Promise(done=>setImmediate(done))
+ assert.equal(status(g.id),undefined)
+ assert.equal(db.playback.held,true)
+ assert.deepEqual(db.playback.yt,['12345678901','22222222222','33333333333'])
+})
