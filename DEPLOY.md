@@ -29,7 +29,7 @@ Kolega memakai slash command. Message Content Intent tidak diperlukan. Gunakan a
 
 ## 2. Jalankan bot dan dashboard di satu VPS
 
-Jika bot sudah berjalan, pertahankan direktori kerja, pengelola proses, volume data dan konfigurasi yang digunakan. Lanjutkan ke langkah 6 untuk memperbarui instalasi lama. Contoh berikut untuk instalasi pertama di Linux dengan Node.js 24.17+ dan FFmpeg di host. Dashboard berjalan dari repo terpisah, dengan domain HTTPS yang dapat dijangkau dari VPS.
+Jika bot sudah berjalan, pertahankan direktori kerja, pengelola proses, volume data dan konfigurasi yang digunakan. Lanjutkan ke langkah 6 untuk memperbarui instalasi lama. Contoh berikut untuk instalasi pertama di Linux dengan Node.js 24.17+. Dashboard berjalan dari repo terpisah, dengan domain HTTPS yang dapat dijangkau dari VPS.
 
 Gunakan akun Linux non-root yang memiliki akses baca ke repo privat. Jalankan dari direktori home.
 
@@ -38,8 +38,7 @@ cd "$HOME"
 git clone git@github.com:NemesisID/MultiFunction-Discord-Bot-Main.git kolega-bot
 cd kolega-bot
 node -v
-ffmpeg -version
-npm ci --include=optional
+npm ci
 npm test
 cp -n .env.example .env
 chmod 600 .env
@@ -54,7 +53,6 @@ Pisahkan file `.env` bot, dashboard dan Lavalink. Hanya `PUBLIC_URL` dan `BRIDGE
 DISCORD_TOKEN=GANTI_TOKEN_BOT
 MUSIC_PLAYBACK_ENABLED=false
 YOUTUBE_MUSIC_ENABLED=false
-PUBLIC_MUSIC_SEARCH=true
 GUILD_ID=GANTI_ID_SERVER
 PUBLIC_URL=https://kolega.example.com
 BRIDGE_SECRET=GANTI_DENGAN_64_KARAKTER_HEX_DARI_VPS
@@ -65,7 +63,7 @@ BRIDGE_SECRET=GANTI_DENGAN_64_KARAKTER_HEX_DARI_VPS
 - `PUBLIC_URL` dan `BRIDGE_SECRET` harus sama dengan `.env` dashboard. Gunakan origin HTTPS tanpa path, tanpa `/bridge`. Jika dashboard belum dipasang, hilangkan keduanya untuk menjalankan fitur Discord saja.
 - Kosongkan `ITAD_KEY` untuk memakai [RSS resmi IsThereAnyDeal](https://isthereanydeal.com/feeds/). Jika sudah punya kunci API aktif, Anda dapat mengisinya. Hapus teks contoh atau kunci kedaluwarsa agar bot kembali ke RSS.
 - `MUSIC_PLAYBACK_ENABLED=false` mematikan pemutar voice, termasuk pemulihan sesi 24/7. `YOUTUBE_MUSIC_ENABLED=false` mematikan pencarian dan pemutaran YouTube Music. Jika salah satu sakelar hilang atau nilainya bukan `true`, fitur itu tetap mati. Mulai ulang bot untuk membaca perubahan. Lihat log `Fitur musik` untuk memastikan nilai aktif.
-- `MUSIC_CATALOG_URL` opsional untuk [pustaka audio berizin](README.md). Tanpa pustaka, kamu dapat memakai rekaman CC0 daring atau `/play file`. Jika FFmpeg tidak ada di PATH dan paket opsional tidak terpasang, isi `FFMPEG_PATH` dengan path absolut executable yang dapat dijalankan oleh bot.
+- Semua pemutaran memakai YouTube Music lewat node Lavalink. Tidak ada unggahan file, katalog server, atau rekaman CC0.
 - Token, kunci promo, dan rahasia bridge tidak perlu ditambahkan ke Git. Jangan kirim tangkapan layar yang memuat nilainya.
 
 ### Konfigurasi Lavalink yang sudah ada
@@ -76,13 +74,12 @@ Urutan prioritas ialah **variabel proses → .env → lavalink.env**. Jika bot b
 LAVALINK_URL=http://127.0.0.1:2333
 LAVALINK_SECURE=false
 LAVALINK_PASSWORD=GANTI_DENGAN_SANDI_NODE_YANG_BARU
-LAVALINK_PRIVATE_CATALOG=false
 ```
 
 - Dalam container, alamat loopback menunjuk ke container itu sendiri. Gunakan nama layanan di jaringan Docker privat yang sama atau [proxy TLS](https://github.com/NemesisID/MultiFunction-Discord-Bot-Dashboard/blob/main/DEPLOY.md#lavalink) jika diperlukan. Hindari port audio publik.
 - `LAVALINK_URL` hanya origin, tanpa `/v4`, `/websocket` atau kredensial. Gunakan `https://` dengan `true`. Pasangan `http://` dan `false` khusus jalur privat tepercaya.
-- `PUBLIC_MUSIC_SEARCH=false` menonaktifkan Openverse dan node pencarian publik bawaan. Pencarian dan pemutaran YouTube Music di node yang dikonfigurasi tetap memerlukan `YOUTUBE_MUSIC_ENABLED=true`. Node harus memuat source plugin YouTube yang mendukung pencarian `ytmsearch`/`ytsearch` dan pemutaran YouTube.
-- `LAVALINK_PRIVATE_CATALOG=true` hanya jika ingin mengirim URL pustaka ke node yang Anda kelola. Unggahan Discord diproses oleh FFmpeg di VPS. Sediakan FFmpeg dan akses UDP keluar untuk voice.
+- Pencarian dan pemutaran YouTube Music memerlukan `YOUTUBE_MUSIC_ENABLED=true`. Node harus memuat source plugin YouTube yang mendukung pencarian `ytmsearch`/`ytsearch` dan pemutaran YouTube.
+- Tanpa `LAVALINK_URL`, pemutaran tidak tersedia dan `/search` hanya menampilkan tautan pencarian resmi YouTube Music.
 - Jangan menyalin sandi node ke `BRIDGE_SECRET`. Mengganti sandi di host tidak otomatis menghapus salinan lama di riwayat Git.
 
 ## 4. Jalankan dan uji
@@ -97,25 +94,20 @@ Jalankan `npm start` dari direktori bot untuk pemeriksaan awal. Setelah uji, hen
 | `/bantuan` | Bot membalas di server yang dipilih |
 | `/dashboard` | Pengguna dengan Manage Server dapat membuka tautan sekali pakai dalam 90 detik. Sesi berlaku 30 menit |
 | `/search judul:piano` | Aktifkan `YOUTUBE_MUSIC_ENABLED=true` untuk hasil YouTube Music jika node mendukung `ytmsearch`/`ytsearch`. Tombol Putar memasukkan lagu ke antrean voice, tombol Buka membuka pemutar resmi |
-| `/play file` | Aktifkan `MUSIC_PLAYBACK_ENABLED=true`. Masuk voice dan pilih berkas uji milik sendiri. Periksa `/pause`, `/resume`, `/queue` dan `/stop` |
+| `/play judul:piano` | Aktifkan `MUSIC_PLAYBACK_ENABLED=true` dan `YOUTUBE_MUSIC_ENABLED=true`. Masuk voice, lalu periksa panel menampilkan mesin **Lavalink** dengan sumber **YouTube Music**. Periksa `/pause`, `/resume`, `/queue` dan `/stop` |
 
-### Musik di channel pengguna
+### Musik YouTube Music di channel pengguna
 
-Untuk mengaktifkan voice tanpa YouTube Music dan tanpa pustaka, atur tiga variabel ini di `.env` bot pada VPS. Mulai ulang bot, lalu coba `/play judul:Mozart piano`. Pastikan bot bergabung dan panel menampilkan **Wikimedia CC0**. Judul yang tidak memiliki hasil yang memenuhi syarat tidak membuka sesi baru.
+Aktifkan kedua sakelar musik dan pastikan node Lavalink dengan source plugin YouTube sudah tersambung. Mulai ulang bot, masuk ke voice biasa, lalu coba `/play judul:Mozart piano`. Bot bergabung ke voice pengirim dan memutar hasil pertama. Jika node belum siap atau pencarian kosong, bot mengembalikan pesan tanpa membuka sesi baru.
 
 ```dotenv
 MUSIC_PLAYBACK_ENABLED=true
-YOUTUBE_MUSIC_ENABLED=false
-PUBLIC_MUSIC_SEARCH=true
+YOUTUBE_MUSIC_ENABLED=true
 ```
 
-Masuk ke voice biasa, lalu gunakan `/play file` dengan lampiran audio milik sendiri hingga 50 MB, sesuai batas unggah Discord. Bot bergabung ke voice pengirim. Pastikan panel menunjukkan **FFmpeg**. Tombol jeda dan lanjut bekerja tanpa izin Attach Files untuk bot, tetapi banner memerlukan izin itu.
+Tautan `watch` YouTube atau YouTube Music yang ditempel ke `/play` diputar tanpa pencarian ulang; URL lain ditolak. `/search` menampilkan hasil dan tombol Putar mengantrekan lagu ke sesi yang aktif. Panel menampilkan nama mesin **Lavalink** dan sumber **YouTube Music**. Tombol jeda, lanjut, lewati, ulang dan antrean bekerja selama sesi voice aktif.
 
-`YOUTUBE_MUSIC_ENABLED=true` mengaktifkan pencarian YouTube Music dan pemutaran audionya melalui node Lavalink yang memuat source plugin YouTube. Tanpa node, audio tetap berasal dari unggahan, pustaka berizin, atau rekaman CC0 yang ditemukan melalui Openverse. Tautan `watch` YouTube Music yang ditempel ke `/play` juga diputar lewat node.
-
-Untuk tes tanpa katalog, jalankan `/play` dengan lampiran audio milikmu dan judul `Tes Suara`. Jalankan `/stop`, lalu `/play judul:Tes Suara` dari akun dan server yang sama dalam 30 menit. Periksa bot kembali ke ruang dan bunyi terdengar. [Lihat batas waktu unggahan dan alur pencarian](README.md#musik-online).
-
-Untuk menguji audio pustaka melalui node privat, isi `MUSIC_CATALOG_URL` sesuai README, setel `LAVALINK_PRIVATE_CATALOG=true`, tunggu log koneksi, hentikan sesi lama dengan `/stop`, lalu pilih lagu melalui `/play koleksi`. Periksa mesin di panel. Sesi yang dimulai ketika node offline bisa memakai FFmpeg.
+Lagu yang disimpan lewat `/favorit` atau `/playlist` menyimpan ID YouTube Music. Lihat [batas playlist dan alur pemulihan](README.md#musik-youtube-music).
 
 ### Ruang sementara
 
@@ -143,18 +135,18 @@ Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Ma
 | Kesalahan origin Lavalink | Periksa URL tanpa path, pasangan protokol dan nilai yang menimpa `lavalink.env` |
 | `401` dari Lavalink | Cocokkan sandi node dengan variabel privat bot. Ini berbeda dari rahasia dashboard |
 | `/dashboard` gagal | Cocokkan origin dan 64 karakter hex. Periksa proxy WSS `/bridge` di VPS. Minta tautan baru setelah restart |
-| Bot tidak masuk voice | Cek sakelar pemutaran dan ketersediaan audio, lalu cek View Channel, Connect, Speak, kapasitas ruang dan akses UDP |
-| Tidak ada suara | Periksa Connect, Speak, izin channel, FFmpeg, UDP keluar, versi Lavalink 4.2+ dan log node |
+| Bot tidak masuk voice | Cek kedua sakelar musik, koneksi node Lavalink, lalu cek View Channel, Connect, Speak, kapasitas ruang dan akses UDP |
+| Tidak ada suara | Periksa Connect, Speak, izin channel, UDP keluar, versi Lavalink 4.2+, source plugin YouTube dan log `Lavalink exception`/`Lavalink end`/`Lavalink gagal` |
 
 ## 6. Pembaruan dan pemulihan
 
-Sebelum memperbarui instalasi lama, tetapkan kedua sakelar musik di `.env` bot. Jika keduanya tidak ada, pemutaran dan pencarian YouTube Music nonaktif setelah pembaruan.
+Sebelum memperbarui instalasi lama, tetapkan kedua sakelar musik di `.env` bot. Jika keduanya tidak ada, pemutaran dan pencarian YouTube Music nonaktif setelah pembaruan. ID non-YouTube lama di `data/kolega.json` tidak dipulihkan lagi.
 
 Catat commit dengan `git rev-parse HEAD`, pastikan `git status --short` bersih dan siapkan jendela pemeliharaan. Hentikan hanya bot melalui pengelola proses yang digunakan. Cadangkan `.env` dan `data/kolega.json` di luar repo. Dari direktori bot, jalankan perintah satu per satu dan berhenti bila ada error.
 
 ```bash
 git pull --ff-only origin main
-npm ci --include=optional
+npm ci
 npm test
 ```
 

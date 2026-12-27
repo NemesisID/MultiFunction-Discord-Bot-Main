@@ -1,5 +1,5 @@
 import {accent,help,reply,response} from './theme.mjs'
-import {audioFeatures,playbackEnabled,youtubeEnabled} from './audio-config.mjs'
+import {audioFeatures,youtubeEnabled} from './audio-config.mjs'
 import {delivery,sendDeals} from './deals.mjs'
 import {Client,Events,GatewayIntentBits as Intent,escapeMarkdown} from 'discord.js'
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
@@ -7,7 +7,6 @@ import {commands,offers,fresh} from './core.mjs'
 import {startAudio,music,checkListeners,status,restore} from './music.mjs'
 import {label,youtubeSearch} from './lavalink.mjs'
 import {playerPanel,searchPanel,choose,picked} from './panel.mjs'
-import {library,refresh,hasLibrary} from './catalog.mjs'
 import {dashboard,link} from './web.mjs'
 import {configure,react,roleView,checkOwnRole} from './roles.mjs'
 import {voice,joined,reconcile,prompt,panelMenu} from './voice.mjs'
@@ -111,7 +110,6 @@ function panelResult(i,result){
 client.on(Events.InteractionCreate,async i=>{
  if(!i.inCachedGuild())return
  try{
-   if(i.isAutocomplete())return await i.respond(playbackEnabled()?library(i.options.getFocused()).slice(0,25):[])
    if(i.isStringSelectMenu()&&i.customId==='role:check'){
      await i.deferReply({flags:64})
      const result=await roleJob(i.guildId,()=>checkOwnRole(i,state(i.guildId),save))
@@ -159,7 +157,7 @@ client.on(Events.InteractionCreate,async i=>{
    const s=state(i.guildId),admin=i.memberPermissions.has('ManageGuild')
    let result
    if(k==='autorole')result=await roleJob(i.guildId,()=>configure(i,action,s,save))
-   else if(k==='bantuan')result=help(hasLibrary())
+   else if(k==='bantuan')result=help()
    else if(k==='promo')result=await promo(i,s,admin)
    else result=await serial(i.guildId,()=>k==='voice'?voice(i,action,s,save,admin):music(i,state(i.guildId),save))
    await i.editReply(reply(i,k,['play','playlist','nowplaying'].includes(k)?panelResult(i,result):result))
@@ -210,7 +208,7 @@ client.once(Events.ClientReady,async()=>{
      if(typeof data?.findMusic==='string')return youtubeSearch(data.findMusic)
      const s=state(g.id),p=s.promo
      const channels=[...g.channels.cache.values()].filter(c=>[0,2,5].includes(c.type)&&c.permissionsFor(m).has('ViewChannel'))
-     return {...roleView(g,m,s),features:audioFeatures(),hasLibrary:hasLibrary(),guild:g.name,user:m.displayName,online:Math.floor(process.uptime()),lobby:s.lobby,configured:!!process.env.ITAD_KEY,
+     return {...roleView(g,m,s),features:audioFeatures(),guild:g.name,user:m.displayName,online:Math.floor(process.uptime()),lobby:s.lobby,configured:!!process.env.ITAD_KEY,
        promo:p&&{...p,seen:undefined},audio,engine,stay:!!s.stay,effect:s.effect||"normal",current:m.voice.channelId,
        channels:channels.map(c=>({id:c.id,name:c.name,type:c.type})),
        rooms:channels.filter(c=>s.rooms[c.id]).map(c=>({id:c.id,name:c.name,owner:s.rooms[c.id].owner,limit:c.userLimit,
@@ -222,10 +220,6 @@ client.once(Events.ClientReady,async()=>{
    }})
    const {connectBot}=await import('./bridge.mjs')
    web.listen(0,'127.0.0.1',()=>connectBot(web))
- }
- if(playbackEnabled()&&process.env.MUSIC_CATALOG_URL){
-   await refresh()
-   setInterval(()=>void refresh(),300000)
  }
  console.log('Kolega online',client.user.tag)
  console.log('Fitur musik',audioFeatures())

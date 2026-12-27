@@ -22,6 +22,12 @@ export function nextTrack(s,skip=false){
  }
  return s.queue.shift()
 }
+export function vote(votes,members,id){
+ const active=new Set(members.filter(m=>!m.user.bot).map(m=>m.id))
+ for(const v of votes)if(!active.has(v))votes.delete(v)
+ if(active.has(id))votes.add(id)
+ return Math.floor(active.size/2)+1
+}
 const cache=new Map()
 async function api(path,params,body){
  const key=process.env.ITAD_KEY
@@ -82,14 +88,14 @@ export const commands=[
  cmd('replay','Ulangi lagu saat ini'),
  cmd('previous','Putar lagu sebelumnya'),
  cmd('history','Riwayat sesi ini'),
- cmd('autoplay','Lanjutkan dengan audio pustaka yang terhubung',[pick('mode',['aktif','mati'],true)]),
+ cmd('autoplay','Lanjutkan dengan lagu YouTube Music dari artis yang sama',[pick('mode',['aktif','mati'],true)]),
  cmd('sleep','Berhenti otomatis, 0 untuk membatalkan',[number('menit',180)]),
  cmd('dj','Atur role DJ, kosongkan untuk menonaktifkan',[option('role','Role DJ',8)]),
  cmd('stay','Mode 24/7',[pick('mode',['aktif','mati'],true)]),
  cmd('efek','Equalizer mulai lagu berikutnya',[pick('mode',['normal','bass','vokal','treble'],true)]),
- cmd('favorit','Simpan atau lepas favorit lagu aktif'),
+ cmd('favorit','Simpan atau lepas favorit lagu YouTube Music aktif'),
  cmd('playlist','Playlist pribadi per server',[pick('aksi',['tambah','lihat','putar','hapus','daftar'],true),option('nama','Nama playlist, default favorit',3,false,{max_length:32}),number('nomor',50,1,false)]),
- cmd('play','Putar audio di voice dari judul, unggahan atau pustaka',[option('file','MP3, WAV, OGG, FLAC, M4A, OPUS atau AAC. Bisa diberi judul.',11),option('judul','Cari rekaman CC0, audio pustaka, atau unggahanmu',3,false,{max_length:100}),option('koleksi','Putar langsung dari pustaka berizin yang terhubung',3,false,{autocomplete:true})]),
+ cmd('play','Putar lagu dari YouTube Music',[option('judul','Judul, artis, atau tautan YouTube Music',3,true,{max_length:100})]),
  ...Object.entries({queue:'Lihat antrean',nowplaying:'Sedang diputar',pause:'Jeda',resume:'Lanjut',skip:'Lewati',stop:'Kosongkan dan keluar',shuffle:'Acak antrean'}).map(([n,d])=>cmd(n,d)),
  cmd('loop','Mode pengulangan',[pick('mode',['mati','satu','semua'],true)]),
  cmd('volume','Atur volume',[number('persen',100)]),

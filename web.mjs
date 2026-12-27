@@ -38,12 +38,6 @@ export function parse(guild,member,{command,action,values={}}){
    }
    valid.set(o.name,v)
  }
- // The dashboard's "Pustaka server" form sends judul. Keep those queries private.
- if(command==='play'&&valid.has('judul')){
-   if(valid.has('koleksi'))throw Error('Pilih satu judul koleksi.')
-   valid.set('koleksi',valid.get('judul'))
-   valid.delete('judul')
- }
  const get=name=>valid.get(name)
  return {guild,guildId:guild.id,user:member.user,member,commandName:command,isModalSubmit:()=>false,
  channel:member.voice.channel,options:{getRole:name=>guild.roles.cache.get(get(name)),getString:get,getInteger:get,getUser:get,getChannel:get,getSubcommand:()=>action,getAttachment:()=>null}}

@@ -2,20 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {Shoukaku} from 'shoukaku'
-import {refresh,library,resolve} from './catalog.mjs'
 import {searchPanel,choose,playerPanel,picked} from './panel.mjs'
 import {configure,allowed,youtubeSearch,nodeConfig,playRemote,youtubeTrack,watchUrl,isYouTubeTrack} from './lavalink.mjs'
-import {music,status,startAudio,restore} from './music.mjs'
+import {music,status,startAudio} from './music.mjs'
 
 process.env.MUSIC_PLAYBACK_ENABLED='true'
 process.env.YOUTUBE_MUSIC_ENABLED='true'
-process.env.PUBLIC_MUSIC_SEARCH='true'
 
 test('mode mati memblokir play, playlist, pencarian, dan restore 24/7 tanpa menghapus antrean',async t=>{
  t.after(()=>{process.env.MUSIC_PLAYBACK_ENABLED='true';process.env.YOUTUBE_MUSIC_ENABLED='true'})
  const request=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected network')})
  const g={id:'off',channels:{cache:{get:()=>{throw Error('unexpected restore')}}}}
- const db={stay:true,playback:{channel:'v',ids:['saved']}}
+ const db={stay:true,playback:{channel:'v',yt:['dQw4w9WgXcQ']}}
  const i={guild:g,member:{permissions:{has:()=>true},voice:{channel:{id:'v',type:2}}},user:{id:'1'},
    options:{getString:n=>({judul:'Piano',aksi:'putar'})[n],getAttachment:()=>null}}
  for(const value of [undefined,'false','typo']){
@@ -24,45 +22,32 @@ test('mode mati memblokir play, playlist, pencarian, dan restore 24/7 tanpa meng
      else process.env[key]=value
    }
    for(const action of ['play','playlist','resume','stay'])assert.match(await music(i,db,()=>{},action),/pemutaran.*nonaktif/i)
-   await restore(g,db,()=>{})
    const r=await youtubeSearch('Piano')
    assert.match(r.notice,/nonaktif/)
    assert.equal(r.url,undefined)
    assert.equal(searchPanel(i,r).components?.length||0,0)
  }
  assert.equal(request.mock.callCount(),0)
- assert.deepEqual(db.playback.ids,['saved'])
+ assert.deepEqual(db.playback.yt,['dQw4w9WgXcQ'])
 })
 
-test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async t=>{
- assert.equal(library().length,0)
+test('/search membuka metadata sedangkan /play memerlukan judul dan voice',async t=>{
  const data=Array.from({length:30},(_,i)=>({encoded:'never return',info:{identifier:String(i).padStart(11,'0'),title:'Judul '+i,author:'Piano',uri:'https://invalid.example/'}}))
- const request=t.mock.method(globalThis,'fetch',async url=>{
-   assert.equal(url.searchParams.get('identifier'),'ytmsearch:piano')
-   return Response.json({loadType:'search',data:[{info:{identifier:'bad'}},...data,data[0]]})
- })
+ const node={rest:{async resolve(query){
+   assert.equal(query,'ytmsearch:piano')
+   return {loadType:'search',data:[{info:{identifier:'bad'}},...data,data[0]]}
+ }}}
+ t.mock.method(Shoukaku.prototype,'getIdealNode',()=>node)
+ configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
  const i={guildId:'g',guild:{id:'g'},user:{id:'a'},member:{voice:{}},options:{getString:n=>n==='judul'?'piano':null,getAttachment:()=>null}}
  const result=await youtubeSearch('piano')
- assert.equal(request.mock.callCount(),1)
  assert.equal(result.hits.length,25)
  assert.deepEqual(Object.keys(result.hits[0]),['name','title','artist','url','ytId','query'])
  assert.equal(status('g'),undefined)
  i.member.permissions={has:()=>true}
  assert.match(await music(i,{},()=>{},'play'),/Masuk ke voice/)
  i.member.voice.channel={type:2,id:'v'}
- process.env.PUBLIC_MUSIC_SEARCH='false'
- const missing=await music(i,{},()=>{},'play')
- process.env.PUBLIC_MUSIC_SEARCH='true'
- assert.match(missing,/Lavalink/)
- assert.match(missing,/\/play.*file/)
- assert.equal(request.mock.callCount(),1)
- i.guild.members={me:{id:'bot'}}
- i.member.voice.channel.permissionsFor=()=>({has:()=>false})
- i.options.getAttachment=()=>({name:'test.wav',url:'https://cdn.discordapp.com/test.wav',size:1024})
- const fileOnly={...i,options:{...i.options,getString:()=>null}}
- assert.match(await music(fileOnly,{},()=>{},'play'),/Connect dan Speak/)
- assert.equal(status('g'),undefined)
- assert.equal(request.mock.callCount(),1)
+ assert.match(await music({...i,options:{...i.options,getString:()=>null}},{},()=>{},'play'),/Masukkan judul/)
  const view=searchPanel(i,result)
  assert.equal(view.components[0].components[0].url,'https://music.youtube.com/watch?v=00000000000')
  assert.equal(picked({...i,customId:view.components[1].components[0].custom_id}),result.hits[0].url)
@@ -82,17 +67,20 @@ test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async
  assert.equal(picked({...i,customId:artistPage.components[1].components[0].custom_id}),undefined)
 })
 test('Kegagalan node menghasilkan tautan resmi saja',async t=>{
- t.mock.method(globalThis,'fetch',async()=>{throw Error('offline')})
+ const node={rest:{async resolve(){throw Error('offline')}}}
+ t.mock.method(Shoukaku.prototype,'getIdealNode',()=>node)
+ configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
  const r=await youtubeSearch('piano & jazz')
  assert.deepEqual(r.hits,[])
  assert.equal(r.url,'https://music.youtube.com/search?q=piano%20%26%20jazz')
  assert.match(r.notice,/gagal/)
 })
-test('HTTPS default dan unggahan tetap privat',()=>{
+test('HTTPS default dan sumber non-YouTube ditolak',()=>{
  for(const url of ['http://example.org','https://a:b@host','https://host/test']){
    assert.throws(()=>configure(null,null,{LAVALINK_URL:url,LAVALINK_PASSWORD:'test'}))
  }
  assert.equal(allowed({url:'https://cdn.discordapp.com/file.mp3'}),false)
+ assert.equal(allowed({source:'Wikimedia CC0',url:'https://upload.wikimedia.org/wikipedia/commons/a/af/Piano.ogg'}),false)
 })
 test('HTTP dan WS hanya aktif bila dipilih secara eksplisit',()=>{
  const config={LAVALINK_URL:'http://node.example:2333',LAVALINK_PASSWORD:'dummy',LAVALINK_SECURE:'false'}
@@ -102,49 +90,6 @@ test('HTTP dan WS hanya aktif bila dipilih secara eksplisit',()=>{
    {LAVALINK_URL:'https://node.example'},{LAVALINK_URL:'http://node.example/v4'},{LAVALINK_URL:'http://user:pass@node.example'}]){
    assert.throws(()=>nodeConfig({...config,...override}))
  }
-})
-test('judul online CC0 masuk voice lewat Shoukaku tanpa YT, pustaka, atau berkas pengguna',async t=>{
- process.env.YOUTUBE_MUSIC_ENABLED='false'
- t.after(()=>{process.env.YOUTUBE_MUSIC_ENABLED='true'})
- const file='https://upload.wikimedia.org/wikipedia/commons/a/af/Piano.ogg'
- const row={title:'Piano Sonata',duration:125000,source:'wikimedia_audio',provider:'wikimedia_audio',mature:false,
-   license:'cc0',license_version:'1.0',license_url:'https://creativecommons.org/publicdomain/zero/1.0/deed.en/',url:file}
- const invalid=[{license:'by'},{license_url:''},{url:'https://music.youtube.com/watch?v=invalid'},{url:file+'.mid'},{mature:true}]
- const request=t.mock.method(globalThis,'fetch',async url=>{
-   assert.equal(url.origin,'https://api.openverse.org')
-   assert.equal(url.searchParams.get('license'),'cc0')
-   const results=invalid.map(data=>({...row,...data}))
-   if(url.searchParams.get('q')==='piano sonata')results.push(row)
-   return Response.json({results})
- })
- const played=[],queries=[]
- const node={rest:{async resolve(url){
-   queries.push(url)
-   return {loadType:'track',data:{encoded:'fixture',info:{sourceName:'http',uri:file}}}
- }}}
- const remote=Object.assign(new EventEmitter(),{node,async playTrack(body){played.push(body);this.emit('start',body)}})
- t.mock.method(Shoukaku.prototype,'getIdealNode',()=>node)
- const join=t.mock.method(Shoukaku.prototype,'joinVoiceChannel',async()=>remote)
- t.mock.method(Shoukaku.prototype,'leaveVoiceChannel',async()=>{})
- configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
- const i={guild:{id:'online',shardId:0},member:{permissions:{has:()=>true},voice:{channel:{id:'vc',type:2}}},user:{id:'u'}}
- const play=async title=>{
-   i.options={getString:n=>n==='judul'?title:null,getAttachment:()=>null}
-   return music(i,{},()=>{},'play')
- }
- assert.match(await play('absent'),/CC0/)
- assert.equal(join.mock.callCount(),0)
- assert.match(await play('piano sonata'),/Masuk antrean/)
- await new Promise(done=>setImmediate(done))
- assert.equal(join.mock.calls[0].arguments[0].channelId,'vc')
- assert.equal(status('online').state,'playing')
- assert.match(status('online').source,/CC0/)
- assert.deepEqual(queries,[file])
- assert.equal(played.length,1)
- await play('piano sonata')
- assert.equal(request.mock.callCount(),2)
- assert.equal(status('online').queue.length,1)
- await music(i,{},()=>{},'stop')
 })
 test('hanya ID YouTube 11 karakter dan tautan watch yang diterima',()=>{
  assert.equal(watchUrl('https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=x'),'dQw4w9WgXcQ')
@@ -160,23 +105,22 @@ test('hanya ID YouTube 11 karakter dan tautan watch yang diterima',()=>{
  process.env.YOUTUBE_MUSIC_ENABLED='true'
  assert.equal(allowed(track),true)
 })
-test('sumber YouTube diterima, sumber asing dan pengalihan Commons ditolak',async()=>{
- const commons={name:'Audio uji',source:'Wikimedia CC0',url:'https://upload.wikimedia.org/wikipedia/commons/3/37/Test.ogg'}
+test('sumber YouTube diterima, sumber asing ditolak',async()=>{
  const yt={name:'Lagu uji',source:'YouTube Music',ytId:'dQw4w9WgXcQ',url:'https://music.youtube.com/watch?v=dQw4w9WgXcQ'}
  const play=(track,info)=>{
    const remote={node:{rest:{resolve:async()=>({loadType:'track',data:{encoded:'mock',info}})}},playTrack:()=>{}}
    return playRemote({remote,sequence:0,volume:0.5,db:{}},track,AbortSignal.timeout(2000))
  }
  await play(yt,{sourceName:'youtube',identifier:'dQw4w9WgXcQ',length:1000})
- await play(commons,{sourceName:'http',uri:commons.url})
- await assert.rejects(play(commons,{sourceName:'http',uri:'https://other.example/test.ogg'}),/berubah/)
+ await assert.rejects(play(yt,{sourceName:'http',identifier:'dQw4w9WgXcQ'}),/tidak diizinkan/)
  await assert.rejects(play(yt,{sourceName:'soundcloud',identifier:'dQw4w9WgXcQ'}),/tidak diizinkan/)
  await assert.rejects(play(yt,{sourceName:'youtube',identifier:'aaaaaaaaaaa'}),/berubah/)
+ await assert.rejects(play(yt,{sourceName:'youtube'}),/berubah/)
+ await assert.rejects(play({name:'Audio uji',source:'Wikimedia CC0',url:'https://upload.wikimedia.org/wikipedia/commons/3/37/Test.ogg'},
+   {sourceName:'http'}),/Sumber privat/)
 })
 
-test('/play judul tanpa pustaka mencari di node lalu memutar audio YouTube Music',async t=>{
- process.env.PUBLIC_MUSIC_SEARCH='false'
- t.after(()=>{process.env.PUBLIC_MUSIC_SEARCH='true'})
+test('/play judul mencari di node lalu memutar audio YouTube Music',async t=>{
  const requests=[]
  const node={rest:{async resolve(query){
    requests.push(query)
@@ -203,8 +147,6 @@ test('/play judul tanpa pustaka mencari di node lalu memutar audio YouTube Music
  await music(i,{},()=>{},'stop')
 })
 test('node tanpa ytmsearch memakai ytsearch sebagai cadangan',async t=>{
- process.env.PUBLIC_MUSIC_SEARCH='false'
- t.after(()=>{process.env.PUBLIC_MUSIC_SEARCH='true'})
  const requests=[]
  const node={rest:{async resolve(query){
    requests.push(query)
@@ -220,18 +162,17 @@ test('node tanpa ytmsearch memakai ytsearch sebagai cadangan',async t=>{
  assert.equal(result.hits[0].query,'ytmsearch:Pagi · Eka')
 })
 test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>{
- process.env.LAVALINK_PRIVATE_CATALOG='true'
- const rows=['Midnight Cruiser','Space Echo','Sunrise'].map((title,id)=>({id:String(id),title,artist:'Kolega',url:id+'.ogg',duration:90}))
- t.mock.method(globalThis,'fetch',async()=>Response.json(rows))
- assert.ok(await refresh('https://audio.example.org/catalog.json'))
  const events=[],requests=[]
- const node={rest:{async resolve(url){
-   requests.push(url)
-   if(url==='ytmsearch:midnite kruiser')return {loadType:'search',data:[{encoded:'unused',info:{identifier:'12345678901',title:'Midnight Cruiser',author:'Kolega - Topic'}}]}
-   if(url==='ytmsearch:Space Echo')return {loadType:'empty'}
-   if(url==='https://music.youtube.com/watch?v=12345678901')return {loadType:'track',data:{encoded:'abc',info:{sourceName:'youtube',identifier:'12345678901',title:'Midnight Cruiser',author:'Kolega - Topic',length:90000,isSeekable:true}}}
-   if(!url.startsWith('https://audio.example.org/'))throw Error('unexpected provider')
-   return {loadType:'track',data:{encoded:'abc',info:{sourceName:'http',length:90000,isSeekable:true}}}
+ const titles={'12345678901':['Midnight Cruiser','Kolega'],'22222222222':['Space Echo','Kolega'],'33333333333':['Sunrise','Kolega']}
+ const node={rest:{async resolve(query){
+   requests.push(query)
+   if(query==='ytmsearch:midnite kruiser')return {loadType:'search',data:[{info:{identifier:'12345678901',title:'Midnight Cruiser',author:'Kolega'}}]}
+   if(query==='ytmsearch:Space Echo')return {loadType:'search',data:[{info:{identifier:'22222222222',title:'Space Echo',author:'Kolega'}}]}
+   if(query==='ytmsearch:Kolega')return {loadType:'search',data:[{info:{identifier:'33333333333',title:'Sunrise',author:'Kolega'}}]}
+   const id=query.match(/^https:\/\/music\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/)?.[1]
+   const pair=titles[id]
+   if(!pair)throw Error('unexpected provider')
+   return {loadType:'track',data:{encoded:'enc-'+id,info:{sourceName:'youtube',identifier:id,title:pair[0],author:pair[1],length:90000,isSeekable:true}}}
  }}}
  const remote=Object.assign(new EventEmitter(),{
    node,position:15000,
@@ -246,9 +187,8 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
  process.env.LAVALINK_URL='https://node.invalid'
  process.env.LAVALINK_PASSWORD='fake'
  startAudio(new EventEmitter())
- assert.deepEqual((await youtubeSearch('Space Echo')).hits,[])
  const channel={type:2,id:'voice'}
- const i={user:{id:'1'},member:{permissions:{has:()=>true},voice:{channel}},guild:{id:'g',shardId:0}}
+ const i={user:{id:'1',username:'u'},member:{permissions:{has:()=>true},voice:{channel}},guild:{id:'g',shardId:0}}
  const db={}
  const run=async(k,opts={})=>{
    i.options={getAttachment:()=>null,getString:n=>opts[n],getInteger:n=>opts[n]}
@@ -260,7 +200,7 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
  await run('play',{judul:'midnite kruiser'})
  assert.deepEqual(requests.slice(-2),['ytmsearch:midnite kruiser','https://music.youtube.com/watch?v=12345678901'])
  assert.equal(join.mock.calls[0].arguments[0].channelId,'voice')
- assert.equal(events[0].track.encoded,'abc')
+ assert.equal(events[0].track.encoded,'enc-12345678901')
  assert.equal(status('g').engine,'Lavalink')
  assert.equal(status('g').state,'playing')
  assert.ok(events[0].filters.equalizer.length)
@@ -271,9 +211,9 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
  await run('resume')
  await run('seek',{detik:30})
  assert.equal(status('g').elapsed,30)
- await run('play',{koleksi:'space echo'})
+ await run('play',{judul:'Space Echo'})
+ assert.equal(status('g').queue.length,1)
  await run('skip')
- remote.emit('end',{...events[0],reason:'finished'})
  assert.match(status('g').playing,/Space Echo/)
  await run('previous')
  assert.match(status('g').playing,/Midnight Cruiser/)
@@ -286,15 +226,17 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
  remote.emit('end',{...events.at(-1),reason:'finished'})
  await new Promise(done=>setImmediate(done))
  assert.equal(status('g').requested,'Autoplay')
+ assert.match(status('g').playing,/Sunrise/)
  await run('stop')
  assert.equal(leave.mock.callCount(),1)
  assert.equal(status('g'),undefined)
  assert.equal(db.playback,undefined)
  remote.removeAllListeners()
- await run('play',{koleksi:'Space Echo'})
+ await run('play',{judul:'Space Echo'})
+ assert.deepEqual(db.playback.yt,['22222222222'])
  remote.emit('closed',{code:4006})
  assert.equal(status('g'),undefined)
- assert.deepEqual(db.playback.ids,[resolve('Space Echo').id])
+ assert.deepEqual(db.playback.yt,['22222222222'])
  await run('stop')
  assert.equal(db.playback,undefined)
  const joins=join.mock.callCount()

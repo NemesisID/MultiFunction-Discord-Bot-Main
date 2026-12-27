@@ -1,14 +1,12 @@
 import {Shoukaku,Connectors} from 'shoukaku'
 import {playbackEnabled,youtubeEnabled} from './audio-config.mjs'
-import {isCommonsTrack} from './commons.mjs'
 let manager
 const closing=new Map()
 const presets={
  normal:[],bass:[[0,.25],[1,.2],[2,.1]],vokal:[[7,.18],[8,.16],[9,.1]],treble:[[10,.1],[11,.16],[12,.18]]
 }
 const YT_ID=/^[A-Za-z0-9_-]{11}$/
-// Sumber yang boleh diminta node. YouTube dan HTTP CC0, tidak ada URL bebas dari chat.
-const SOURCES=new Set(['youtube','youtubemusic','http'])
+const SOURCES=new Set(['youtube','youtubemusic'])
 
 export function nodeConfig(env){
  if(!env.LAVALINK_URL)return
@@ -37,7 +35,7 @@ export function configure(client,onLoss,env=process.env){
  setInterval(()=>{if(!manager.nodes.has(node.name))manager.addNode(node)},60000).unref()
 }
 export const online=()=>!!manager?.getIdealNode()
-export const label=()=>!manager?'FFmpeg':online()?'Lavalink':'Lavalink offline'
+export const label=()=>online()?'Lavalink':'Lavalink offline'
 
 export const isYouTubeTrack=t=>t?.source==='YouTube Music'&&typeof t.ytId==='string'&&YT_ID.test(t.ytId)
 
@@ -56,8 +54,7 @@ export function watchUrl(input){
  return hit?hit[1]:undefined
 }
 export function allowed(t){
- // Unggahan Discord tetap di VPS. YouTube, CC0 dan katalog privat lewat node.
- return playbackEnabled()&&(isCommonsTrack(t)||youtubeEnabled()&&isYouTubeTrack(t)||!!t?.id&&process.env.LAVALINK_PRIVATE_CATALOG==='true')
+ return playbackEnabled()&&youtubeEnabled()&&isYouTubeTrack(t)
 }
 export async function join(g,c){
  await closing.get(g.id)
@@ -80,9 +77,8 @@ export async function playRemote(s,t,signal){
  }
  const {encoded,info}=result.data
  if(!SOURCES.has(String(info?.sourceName||'').toLowerCase()))throw Error('Sumber audio tidak diizinkan')
- // Node boleh mengalihkan, tetapi sumbernya harus tetap rekaman yang sama.
- if(isCommonsTrack(t)&&info.uri!==t.url)throw Error('Sumber audio berubah')
- if(isYouTubeTrack(t)&&info.identifier&&info.identifier!==t.ytId)throw Error('Sumber audio berubah')
+ // Node boleh mengalihkan, tetapi sumbernya harus tetap lagu YouTube yang sama.
+ if(info.identifier!==t.ytId)throw Error('Sumber audio berubah')
  if(info?.length>0)t.duration=Math.round(info.length/1000)
  if(typeof info?.title==='string'&&info.title.trim())t.name=[info.title,info.author].filter(Boolean).join(' · ').slice(0,100)
  t.seekable=!!info?.isSeekable
@@ -120,15 +116,7 @@ export function bindRemote(s,next,lost){
  p.on('closed',lost)
 }
 
-// Expose only display metadata and official links.
-async function publicMetadata(identifier){
- const endpoint=new URL('https://lavalink-v4.triniumhost.com/v4/loadtracks')
- endpoint.searchParams.set('identifier',identifier)
- const response=await fetch(endpoint,{headers:{Authorization:'free'},redirect:'error',signal:AbortSignal.timeout(10000)})
- if(!response.ok)throw Error('Pencarian ditolak')
- return response.json()
-}
-export async function youtubeSearch(input,{nodeOnly=false}={}){
+export async function youtubeSearch(input){
  if(!youtubeEnabled())return {hits:[],notice:'Pencarian YouTube Music nonaktif.'}
  const query=String(input??'').trim().replace(/\s+/g,' ').slice(0,100).toWellFormed()
  const url='https://music.youtube.com/search?q='+encodeURIComponent(query)
@@ -136,13 +124,10 @@ export async function youtubeSearch(input,{nodeOnly=false}={}){
  if(!query)return empty('Masukkan judul atau nama artis.')
  try{
    const node=manager?.getIdealNode()
-   if(!node&&(nodeOnly||manager||process.env.PUBLIC_MUSIC_SEARCH==='false'))return empty('Node pencarian Lavalink belum terhubung.')
-   let response
-   if(node){
-     const primary=await node.rest.resolve('ytmsearch:'+query)
-     if(primary?.loadType==='search'&&Array.isArray(primary.data)&&primary.data.length)response=primary
-     else response=await node.rest.resolve('ytsearch:'+query).catch(()=>primary)
-   }else response=await publicMetadata('ytmsearch:'+query)
+   if(!node)return empty('Node pencarian Lavalink belum terhubung.')
+   let response=await node.rest.resolve('ytmsearch:'+query)
+   if(!(response?.loadType==='search'&&Array.isArray(response.data)&&response.data.length))
+     response=await node.rest.resolve('ytsearch:'+query).catch(()=>response)
    if(response?.loadType==='empty')return empty('Tidak ada hasil YouTube Music.')
    if(response?.loadType!=='search'||!Array.isArray(response.data))return empty('Node tidak dapat mencari di YouTube Music.')
    const hits=[]
