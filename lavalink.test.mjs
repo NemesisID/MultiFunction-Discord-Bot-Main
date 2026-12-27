@@ -202,6 +202,23 @@ test('/play judul tanpa pustaka mencari di node lalu memutar audio YouTube Music
  assert.equal(status(i.guild.id).playing,'Pagi · Eka')
  await music(i,{},()=>{},'stop')
 })
+test('node tanpa ytmsearch memakai ytsearch sebagai cadangan',async t=>{
+ process.env.PUBLIC_MUSIC_SEARCH='false'
+ t.after(()=>{process.env.PUBLIC_MUSIC_SEARCH='true'})
+ const requests=[]
+ const node={rest:{async resolve(query){
+   requests.push(query)
+   if(query.startsWith('ytmsearch:'))return {loadType:'empty'}
+   return {loadType:'search',data:[{encoded:'unused',info:{identifier:'00000000000',title:'Pagi',author:'Eka'}}]}
+ }}}
+ t.mock.method(Shoukaku.prototype,'getIdealNode',()=>node)
+ configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
+ const result=await youtubeSearch('Pagi Eka')
+ assert.deepEqual(requests,['ytmsearch:Pagi Eka','ytsearch:Pagi Eka'])
+ assert.equal(result.hits.length,1)
+ assert.equal(result.hits[0].ytId,'00000000000')
+ assert.equal(result.hits[0].query,'ytmsearch:Pagi · Eka')
+})
 test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>{
  process.env.LAVALINK_PRIVATE_CATALOG='true'
  const rows=['Midnight Cruiser','Space Echo','Sunrise'].map((title,id)=>({id:String(id),title,artist:'Kolega',url:id+'.ogg',duration:90}))

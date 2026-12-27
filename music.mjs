@@ -10,7 +10,9 @@ import {findCommons} from './commons.mjs'
 import {lookup,resolve,vote,library,hasLibrary,matchRecording} from './catalog.mjs'
 const effects={bass:'bass=g=6',vokal:'equalizer=f=2500:t=q:w=1:g=4',treble:'treble=g=4'}
 const sessions=new Map()
+let clientRef
 export function startAudio(client){
+ clientRef=client
  if(!playbackEnabled()&&!youtubeEnabled())return
  lava.configure(client,()=>{
    for(const s of sessions.values())if(s.remote)close(s)
@@ -73,7 +75,7 @@ function close(s){
  if(sessions.get(s.guild)!==s)return
  sessions.delete(s.guild)
  clearTimeout(s.sleep);clearTimeout(s.timer);s.abort?.abort()
- if(s.remote){void lava.leave(s.guild);return}
+ if(s.remote)return lava.leave(s.guild)
  s.proc?.kill();s.player.stop(true)
  if(s.conn.state.status!==Status.Destroyed)s.conn.destroy()
 }
@@ -150,9 +152,9 @@ async function advance(s,skip=false,forced){
    s.player.play(resource)
    await entersState(s.player,Audio.Playing,15000)
    if(!abort.signal.aborted)s.failures=0
- }catch{
+ }catch(e){
    if(s.abort!==abort||sessions.get(s.guild)!==s)return
-   if(s.remote){remoteFailure(s);return}
+   if(s.remote){remoteFailure(s,e?.detail||e?.message||e?.name);return}
    s.loop='mati'
    track.text?.send(track.source?'Rekaman CC0 tidak dapat dibaca. Coba judul lain.':'Audio tidak dapat diputar. Periksa file atau unggah ulang.').catch(()=>{})
    if(!s.player.stop(true)){s.failures++;void advance(s,true)}
@@ -165,10 +167,26 @@ function persist(s){
  s.db.playback=ids.length||yt.length||s.db.stay?{ids,yt,channel:s.channel,loop:s.loop,volume:s.volume}:undefined
  s.save()
 }
-function remoteFailure(s){
+function remoteFailure(s,detail=''){
  if(sessions.get(s.guild)!==s)return
+ const text=String(detail||'').replace(/\s+/g,' ').slice(0,120)
+ console.warn('Lavalink gagal',s.guild,s.current?.name||'',text)
+ const queue=[s.current,...s.queue].filter(Boolean)
+ if(queue.length&&queue.every(t=>!lava.isYouTubeTrack(t))){
+   const guild=clientRef?.guilds.cache.get(s.guild)
+   const channel=guild?.channels.cache.get(s.channel)
+   if(guild&&channel?.type===2){
+     const prior={loop:s.loop,volume:s.volume}
+     const leaving=close(s)
+     void Promise.resolve(leaving).catch(()=>{}).then(()=>{
+       if(!sessions.has(guild.id))return connect(guild,channel,s.db,s.save,queue,prior,true)
+     }).catch(()=>{})
+     return
+   }
+ }
  s.loop='mati'
- s.current?.text?.send('Node gagal memutar audio. '+(s.failures>=2?'Antrean disimpan. Pemutaran dicoba ulang nanti.':'Melewati lagu.')).catch(()=>{})
+ const reason=text?' ('+text.replace(/[*_`~|<>@\[\]\\]/g,'')+')':''
+ s.current?.text?.send('Node gagal memutar audio'+reason+'. '+(s.failures>=2?'Antrean disimpan. Pemutaran dicoba ulang nanti.':'Melewati lagu.')).catch(()=>{})
  if(++s.failures>=3){
    s.db.retryAt=Date.now()+300000
    persist(s)
@@ -176,15 +194,15 @@ function remoteFailure(s){
  }
  void advance(s,true)
 }
-async function connect(g,c,db,save,queue,prior={}){
+async function connect(g,c,db,save,queue,prior={},force=false){
  const base={channel:c.id,guild:g.id,queue,loop:prior.loop??'mati',volume:prior.volume??0.6,db,save,votes:new Set(),history:[],sequence:0,failures:0,autoplay:false}
- if(lava.online()&&queue.every(lava.allowed)){
+ if(!force&&lava.online()&&queue.every(lava.allowed)){
    let remote
    try{remote=await lava.join(g,c)}catch(err){console.warn('Voice Lavalink gagal',g.id,c.id,err.code||err.name);return}
    const s={...base,remote}
    sessions.set(g.id,s)
-   lava.bindRemote(s,failed=>{
-     if(failed)return remoteFailure(s)
+   lava.bindRemote(s,(failed,reason)=>{
+     if(failed)return remoteFailure(s,reason)
      s.failures=0
      void advance(s)
    },()=>close(s))

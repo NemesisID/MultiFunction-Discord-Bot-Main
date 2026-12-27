@@ -73,7 +73,11 @@ export async function playRemote(s,t,signal){
  const p=s.remote
  const result=await p.node.rest.resolve(t.url)
  if(signal.aborted)return
- if(result?.loadType!=='track'||!result.data?.encoded)throw Error('Audio tidak ditemukan')
+ if(result?.loadType!=='track'||!result.data?.encoded){
+   const error=Error('Audio tidak ditemukan')
+   error.detail=String(result?.data?.message||result?.data?.exception?.message||result?.exception?.message||result?.loadType||'unknown').slice(0,160)
+   throw error
+ }
  const {encoded,info}=result.data
  if(!SOURCES.has(String(info?.sourceName||'').toLowerCase()))throw Error('Sumber audio tidak diizinkan')
  // Node boleh mengalihkan, tetapi sumbernya harus tetap rekaman yang sama.
@@ -90,13 +94,29 @@ export async function playRemote(s,t,signal){
 export function bindRemote(s,next,lost){
  const p=s.remote
  const active=e=>!!s.ref&&e.track?.userData?.ref===s.ref
- p.on('start',e=>{if(active(e))s.started=true})
+ const reason=e=>String(e?.exception?.message||e?.exception?.cause||e?.reason||'error').replace(/\s+/g,' ').slice(0,160)
+ p.on('start',e=>{if(active(e)){s.started=true;s.remoteError=null}})
+ p.on('exception',e=>{
+   if(!active(e))return
+   s.remoteError=reason(e)
+   console.warn('Lavalink exception',s.guild,s.current?.name||'',s.remoteError)
+ })
  p.on('end',e=>{
    if(!active(e)||['replaced','stopped','cleanup'].includes(e.reason))return
    s.ref=null
-   next(e.reason!=='finished')
+   if(e.reason!=='finished'){
+     s.remoteError=s.remoteError||reason(e)
+     console.warn('Lavalink end',s.guild,s.current?.name||'',s.remoteError)
+   }
+   next(e.reason!=='finished',s.remoteError)
  })
- p.on('stuck',e=>{if(active(e)){s.ref=null;next(true)}})
+ p.on('stuck',e=>{
+   if(!active(e))return
+   s.ref=null
+   s.remoteError='stuck'
+   console.warn('Lavalink stuck',s.guild,s.current?.name||'')
+   next(true,s.remoteError)
+ })
  p.on('closed',lost)
 }
 
@@ -117,8 +137,12 @@ export async function youtubeSearch(input,{nodeOnly=false}={}){
  try{
    const node=manager?.getIdealNode()
    if(!node&&(nodeOnly||manager||process.env.PUBLIC_MUSIC_SEARCH==='false'))return empty('Node pencarian Lavalink belum terhubung.')
-   const identifier='ytmsearch:'+query
-   const response=await (node?node.rest.resolve(identifier):publicMetadata(identifier))
+   let response
+   if(node){
+     const primary=await node.rest.resolve('ytmsearch:'+query)
+     if(primary?.loadType==='search'&&Array.isArray(primary.data)&&primary.data.length)response=primary
+     else response=await node.rest.resolve('ytsearch:'+query).catch(()=>primary)
+   }else response=await publicMetadata('ytmsearch:'+query)
    if(response?.loadType==='empty')return empty('Tidak ada hasil YouTube Music.')
    if(response?.loadType!=='search'||!Array.isArray(response.data))return empty('Node tidak dapat mencari di YouTube Music.')
    const hits=[]

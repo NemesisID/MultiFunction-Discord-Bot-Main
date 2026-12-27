@@ -81,7 +81,7 @@ LAVALINK_PRIVATE_CATALOG=false
 
 - Dalam container, alamat loopback menunjuk ke container itu sendiri. Gunakan nama layanan di jaringan Docker privat yang sama atau [proxy TLS](https://github.com/NemesisID/MultiFunction-Discord-Bot-Dashboard/blob/main/DEPLOY.md#lavalink) jika diperlukan. Hindari port audio publik.
 - `LAVALINK_URL` hanya origin, tanpa `/v4`, `/websocket` atau kredensial. Gunakan `https://` dengan `true`. Pasangan `http://` dan `false` khusus jalur privat tepercaya.
-- `PUBLIC_MUSIC_SEARCH=false` menonaktifkan Openverse dan node pencarian publik bawaan. Pencarian dan pemutaran YouTube Music di node yang dikonfigurasi tetap memerlukan `YOUTUBE_MUSIC_ENABLED=true`. Node harus memuat source plugin YouTube yang mendukung `ytmsearch` dan pemutaran YouTube.
+- `PUBLIC_MUSIC_SEARCH=false` menonaktifkan Openverse dan node pencarian publik bawaan. Pencarian dan pemutaran YouTube Music di node yang dikonfigurasi tetap memerlukan `YOUTUBE_MUSIC_ENABLED=true`. Node harus memuat source plugin YouTube yang mendukung pencarian `ytmsearch`/`ytsearch` dan pemutaran YouTube.
 - `LAVALINK_PRIVATE_CATALOG=true` hanya jika ingin mengirim URL pustaka ke node yang Anda kelola. Unggahan Discord diproses oleh FFmpeg di VPS. Sediakan FFmpeg dan akses UDP keluar untuk voice.
 - Jangan menyalin sandi node ke `BRIDGE_SECRET`. Mengganti sandi di host tidak otomatis menghapus salinan lama di riwayat Git.
 
@@ -96,7 +96,7 @@ Jalankan `npm start` dari direktori bot untuk pemeriksaan awal. Setelah uji, hen
 | Log dashboard | `Terhubung ke dashboard VPS` di log bot dan `Bot Kolega tersambung` di log dashboard |
 | `/bantuan` | Bot membalas di server yang dipilih |
 | `/dashboard` | Pengguna dengan Manage Server dapat membuka tautan sekali pakai dalam 90 detik. Sesi berlaku 30 menit |
-| `/search judul:piano` | Aktifkan `YOUTUBE_MUSIC_ENABLED=true` untuk hasil YouTube Music jika node mendukung `ytmsearch`. Tombol Putar memasukkan lagu ke antrean voice, tombol Buka membuka pemutar resmi |
+| `/search judul:piano` | Aktifkan `YOUTUBE_MUSIC_ENABLED=true` untuk hasil YouTube Music jika node mendukung `ytmsearch`/`ytsearch`. Tombol Putar memasukkan lagu ke antrean voice, tombol Buka membuka pemutar resmi |
 | `/play file` | Aktifkan `MUSIC_PLAYBACK_ENABLED=true`. Masuk voice dan pilih berkas uji milik sendiri. Periksa `/pause`, `/resume`, `/queue` dan `/stop` |
 
 ### Musik di channel pengguna
