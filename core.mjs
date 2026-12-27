@@ -89,7 +89,7 @@ export const commands=[
  cmd('efek','Equalizer mulai lagu berikutnya',[pick('mode',['normal','bass','vokal','treble'],true)]),
  cmd('favorit','Simpan atau lepas favorit lagu aktif'),
  cmd('playlist','Playlist pribadi per server',[pick('aksi',['tambah','lihat','putar','hapus','daftar'],true),option('nama','Nama playlist, default favorit',3,false,{max_length:32}),number('nomor',50,1,false)]),
- cmd('play','Putar unggahan atau judul pustaka berizin di voice',[option('file','MP3, WAV, OGG, FLAC, M4A atau AAC',11),option('judul','Judul audio untuk diputar di voice',3,false,{max_length:100,autocomplete:true}),option('koleksi','Putar dari pustaka berizin jika dikonfigurasi',3,false,{autocomplete:true})]),
+ cmd('play','Cari judul di YouTube Music dan putar audio milikmu yang cocok di voice',[option('file','MP3, WAV, OGG, FLAC, M4A, OPUS atau AAC. Bisa diberi judul.',11),option('judul','Cari metadata via Lavalink atau putar ulang unggahanmu dengan judul ini',3,false,{max_length:100}),option('koleksi','Putar langsung dari pustaka berizin yang terhubung',3,false,{autocomplete:true})]),
  ...Object.entries({queue:'Lihat antrean',nowplaying:'Sedang diputar',pause:'Jeda',resume:'Lanjut',skip:'Lewati',stop:'Kosongkan dan keluar',shuffle:'Acak antrean'}).map(([n,d])=>cmd(n,d)),
  cmd('loop','Mode pengulangan',[pick('mode',['mati','satu','semua'],true)]),
  cmd('volume','Atur volume',[number('persen',100)]),

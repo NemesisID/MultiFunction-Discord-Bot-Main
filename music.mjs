@@ -5,7 +5,7 @@ import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {nextTrack} from './core.mjs'
 import * as lava from './lavalink.mjs'
-import {lookup,resolve,vote,library,hasLibrary} from './catalog.mjs'
+import {lookup,resolve,vote,library,hasLibrary,matchRecording} from './catalog.mjs'
 const effects={bass:'bass=g=6',vokal:'equalizer=f=2500:t=q:w=1:g=4',treble:'treble=g=4'}
 const sessions=new Map()
 export function startAudio(client){
@@ -20,6 +20,33 @@ export function status(id){
  return {engine:s.remote?'Lavalink':'FFmpeg',autoplay:s.autoplay,seekable:!!s.current?.seekable,requested:s.current?.requested,source:s.current?.id?'Katalog':'Unggahan',elapsed:s.remote?(s.started?Math.floor((s.remote.position||0)/1000):0):Math.floor((s.player.state.resource?.playbackDuration||0)/1000),duration:s.current?.duration,channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state}
 }
 const audio=/\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i
+// Keep signed attachment URLs in memory only, scoped to the uploader and guild.
+const uploads=new Map()
+setInterval(()=>{
+ const now=Date.now()
+ for(const [key,item] of uploads)if(item.until<=now)uploads.delete(key)
+},60000).unref()
+const uploadKey=(i,title)=>JSON.stringify([i.guild.id,i.user.id,title.trim().toLowerCase().replace(/\s+/g,' ')])
+function rememberUpload(i,title,track){
+ const key=uploadKey(i,title)
+ const expiry=Number.parseInt(new URL(track.url).searchParams.get('ex'),16)*1000
+ const until=Math.min(Date.now()+1800000,expiry||Infinity)
+ uploads.delete(key)
+ if(uploads.size>=256)uploads.delete(uploads.keys().next().value)
+ uploads.set(key,{track,until})
+}
+async function fromTitle(i,title){
+ const key=uploadKey(i,title)
+ const upload=uploads.get(key)
+ if(upload?.until>Date.now())return upload.track
+ uploads.delete(key)
+ const {hits,notice}=await lava.youtubeSearch(title,{nodeOnly:true})
+ const first=hits[0]
+ const track=matchRecording(first)||resolve(title)
+ if(track)return track
+ const message=first?'YouTube Music menemukan **'+first.name.replace(/[*_`~|<>@\[\]\\]/g,'')+'**. Audio yang cocok belum tersedia untuk voice.':notice
+ return message+'\nGunakan **/play** dengan opsi **file** dan **judul** untuk memutar unggahanmu. Judul bisa dipakai lagi hingga 30 menit.'
+}
 function close(s){
  if(sessions.get(s.guild)!==s)return
  sessions.delete(s.guild)
@@ -234,19 +261,28 @@ export async function music(i,db,save,k=i.commandName){
  }
  if(k==='favorit'||k==='playlist'&&o.getString('aksi')==='tambah')return personal(i,db,save,s,k)
  if(k==='play'||k==='playlist'){
-   let batch
+   let batch,uploadTitle
    if(k==='playlist'){
      batch=personal(i,db,save,s,k)
      if(typeof batch==='string')return batch
    }else{
      const file=o.getAttachment('file'),title=o.getString('judul'),collection=o.getString('koleksi')
-     if([file,title,collection].filter(Boolean).length!==1)return 'Pilih satu opsi saja, judul, file, atau koleksi.'
-     const name=title||collection
-     if(file&&(!audio.test(file.name)||file.size>50*1024*1024||new URL(file.url).origin!=='https://cdn.discordapp.com'))return 'Pilih file audio Discord hingga 50 MB.'
-     const track=file?{name:file.name,url:file.url}:resolve(name)
-     if(!track)return hasLibrary()?'Judul tidak ditemukan di pustaka audio. Coba saran judul atau /play file.':
-       (process.env.MUSIC_CATALOG_URL?'Pustaka audio belum berhasil dimuat. Pengelola bisa memeriksa MUSIC_CATALOG_URL di VPS.':'Server ini belum memiliki pustaka audio untuk /play judul.')+
-       '\nGunakan **/play file** untuk memutar unggahan di voice. **/search** hanya menampilkan tautan YouTube Music.'
+     if(collection&&(file||title))return 'Gunakan koleksi secara terpisah dari judul dan file.'
+     let track
+     if(file){
+       if(!audio.test(file.name)||file.size>50*1024*1024||new URL(file.url).origin!=='https://cdn.discordapp.com')return 'Pilih file audio Discord hingga 50 MB.'
+       uploadTitle=title?.trim()||file.name.replace(audio,'').slice(0,100)
+       track={name:title?.trim()||file.name,url:file.url}
+     }else if(collection){
+       track=resolve(collection)
+       if(!track)return hasLibrary()?'Tidak ada audio yang cocok di koleksi.':'Koleksi server belum terhubung.'
+     }else if(title?.trim()){
+       track=await fromTitle(i,title)
+       if(typeof track==='string')return track
+       if(i.member.voice.channel?.id!==c.id)return 'Ruang suara berubah ketika mencari. Ulangi /play dari ruang yang kamu tuju.'
+       s=sessions.get(g.id)
+       if(s&&s.channel!==c.id)return 'Kolega sudah aktif di ruang lain.'
+     }else return 'Masukkan judul, lampirkan file audio atau pilih koleksi.'
      batch=[track]
    }
    if(g.members?.me&&!c.permissionsFor(g.members.me)?.has(['ViewChannel','Connect','Speak']))return 'Kolega perlu View Channel, Connect dan Speak di ruang ini.'
@@ -262,6 +298,7 @@ export async function music(i,db,save,k=i.commandName){
      if(!s.current)void advance(s)
      else persist(s)
    }
+   if(uploadTitle)rememberUpload(i,uploadTitle,batch[0])
    return 'Masuk antrean • '+label
  }
  if(db.dj&&!dj&&!['skip','nowplaying','queue','history'].includes(k))return 'Kontrol ini khusus DJ.'

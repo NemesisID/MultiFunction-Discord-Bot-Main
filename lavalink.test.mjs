@@ -18,15 +18,14 @@ test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async
  const result=await youtubeSearch('piano')
  assert.equal(request.mock.callCount(),1)
  assert.equal(result.hits.length,25)
- assert.deepEqual(Object.keys(result.hits[0]),['name','artist','url'])
+ assert.deepEqual(Object.keys(result.hits[0]),['name','title','artist','url'])
  assert.equal(status('g'),undefined)
  i.member.permissions={has:()=>true}
  assert.match(await music(i,{},()=>{},'play'),/Masuk ke voice/)
  i.member.voice.channel={type:2,id:'v'}
  const missing=await music(i,{},()=>{},'play')
- assert.match(missing,/pustaka audio/)
- assert.match(missing,/\/play file/)
- assert.match(missing,/\/search.*tautan/)
+ assert.match(missing,/Lavalink/)
+ assert.match(missing,/\/play.*file/)
  assert.equal(request.mock.callCount(),1)
  i.guild.members={me:{id:'bot'}}
  i.member.voice.channel.permissionsFor=()=>({has:()=>false})
@@ -69,13 +68,33 @@ test('HTTP dan WS hanya aktif bila dipilih secara eksplisit',()=>{
    assert.throws(()=>nodeConfig({...config,...override}))
  }
 })
+test('/play judul tanpa pustaka mencari di node dan tidak meneruskan audio dari hasil metadata',async t=>{
+ const requests=[]
+ const node={rest:{async resolve(query){
+   requests.push(query)
+   return {loadType:'search',data:[{encoded:'metadata-only',info:{identifier:'00000000000',title:'Pagi',author:'Eka'}}]}
+ }}}
+ t.mock.method(Shoukaku.prototype,'getIdealNode',()=>node)
+ const join=t.mock.method(Shoukaku.prototype,'joinVoiceChannel',async()=>{throw Error('unexpected join')})
+ configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
+ const i={guild:{id:'no-library'},member:{voice:{channel:{id:'v',type:2}},permissions:{has:()=>true}},user:{id:'u'},
+   options:{getString:n=>n==='judul'?'Pagi Eka':null,getAttachment:()=>null}}
+ const result=await music(i,{},()=>{},'play')
+ assert.deepEqual(requests,['ytmsearch:Pagi Eka'])
+ assert.match(result,/Pagi · Eka/)
+ assert.doesNotMatch(result,/https:|metadata-only|belum memiliki pustaka/)
+ assert.equal(join.mock.callCount(),0)
+ assert.equal(status(i.guild.id),undefined)
+})
 test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>{
  process.env.LAVALINK_PRIVATE_CATALOG='true'
- const rows=['Midnight Cruiser','Space Echo','Sunrise'].map((title,id)=>({id:String(id),title,url:id+'.ogg',duration:90}))
+ const rows=['Midnight Cruiser','Space Echo','Sunrise'].map((title,id)=>({id:String(id),title,artist:'Kolega',url:id+'.ogg',duration:90}))
  t.mock.method(globalThis,'fetch',async()=>Response.json(rows))
  assert.ok(await refresh('https://audio.example.org/catalog.json'))
- const events=[]
+ const events=[],requests=[]
  const node={rest:{async resolve(url){
+   requests.push(url)
+   if(url==='ytmsearch:midnite kruiser')return {loadType:'search',data:[{encoded:'unused',info:{identifier:'12345678901',title:'Midnight Cruiser',author:'Kolega - Topic'}}]}
    if(url==='ytmsearch:Space Echo')return {loadType:'empty'}
    if(!url.startsWith('https://audio.example.org/'))throw Error('unexpected provider')
    return {loadType:'track',data:{encoded:'abc',info:{length:90000,isSeekable:true}}}
@@ -88,7 +107,7 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
  })
  const proto=Shoukaku.prototype
  t.mock.method(proto,'getIdealNode',()=>node)
- t.mock.method(proto,'joinVoiceChannel',async()=>remote)
+ const join=t.mock.method(proto,'joinVoiceChannel',async()=>remote)
  const leave=t.mock.method(proto,'leaveVoiceChannel',async()=>{})
  process.env.LAVALINK_URL='https://node.invalid'
  process.env.LAVALINK_PASSWORD='fake'
@@ -104,7 +123,10 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
    return r
  }
  await run('efek',{mode:'bass'})
- await run('play',{judul:'Midnight Cruiser'})
+ await run('play',{judul:'midnite kruiser'})
+ assert.deepEqual(requests.slice(-2),['ytmsearch:midnite kruiser','https://audio.example.org/0.ogg'])
+ assert.equal(join.mock.calls[0].arguments[0].channelId,'voice')
+ assert.equal(events[0].track.encoded,'abc')
  assert.equal(status('g').engine,'Lavalink')
  assert.equal(status('g').state,'playing')
  assert.ok(events[0].filters.equalizer.length)
@@ -141,4 +163,9 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
  assert.deepEqual(db.playback.ids,[resolve('Space Echo').id])
  await run('stop')
  assert.equal(db.playback,undefined)
+ const joins=join.mock.callCount()
+ const pending=run('play',{judul:'midnite kruiser'})
+ i.member.voice.channel={type:2,id:'another'}
+ assert.match(await pending,/Ruang suara berubah/)
+ assert.equal(join.mock.callCount(),joins)
 })

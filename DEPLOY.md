@@ -100,7 +100,11 @@ Jalankan `npm start` dari direktori bot untuk pemeriksaan awal. Setelah uji, hen
 
 Masuk ke voice biasa, lalu gunakan `/play file` dengan lampiran audio milik sendiri hingga 50 MB, sesuai batas unggah Discord. Bot bergabung ke voice pengirim. Pastikan panel menunjukkan **FFmpeg**. Tombol jeda dan lanjut bekerja tanpa izin Attach Files untuk bot, tetapi banner memerlukan izin itu.
 
-Untuk `/play judul` atau `/play koleksi`, isi `MUSIC_CATALOG_URL` dengan URL HTTPS indeks audio berizin sesuai README. Pilih judul dari saran. Jika ingin memeriksa jalur Lavalink, setel `LAVALINK_PRIVATE_CATALOG=true`, tunggu log koneksi, hentikan sesi lama dengan `/stop`, lalu putar judul. Periksa nama mesin di panel. Sesi yang dimulai ketika node offline bisa memakai FFmpeg. `/search` hanya mencari metadata dan membuka tautan YouTube Music.
+`/play judul` mencari metadata YouTube Music pada node Lavalink sendiri, meski `MUSIC_CATALOG_URL` kosong. Node perlu mendukung pencarian tersebut. Tanpa audio yang cocok, bot menjelaskan hasilnya tanpa membuka sesi kosong. `/search` tetap menyediakan tautan. Audio dari YouTube Music tidak diputar di voice.
+
+Untuk tes tanpa katalog, jalankan `/play` dengan lampiran audio milikmu dan judul `Tes Suara`. Jalankan `/stop`, lalu `/play judul:Tes Suara` dari akun dan server yang sama dalam 30 menit. Periksa bot kembali ke ruang dan bunyi terdengar. [Lihat batas waktu unggahan dan alur pencarian](README.md#musik-online).
+
+Untuk menguji audio pustaka melalui node privat, isi `MUSIC_CATALOG_URL` sesuai README, setel `LAVALINK_PRIVATE_CATALOG=true`, tunggu log koneksi, hentikan sesi lama dengan `/stop`, lalu pilih lagu melalui `/play koleksi`. Periksa mesin di panel. Sesi yang dimulai ketika node offline bisa memakai FFmpeg.
 
 ### Ruang sementara
 

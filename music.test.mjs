@@ -45,7 +45,25 @@ test('pencarian, pemutar, playlist pribadi, DJ, 24/7 dan pemulihan',async t=>{
  const c={id:'voice',type:2,members:[]}
  const g={id:'guild',channels:{cache:new Map([[c.id,c]])}}
  const member={voice:{channel:c},permissions:{has:()=>true},roles:{cache:new Map()}}
- const run=(k,opts={},id='u')=>music({member,guild:g,user:{id},options:{getString:n=>opts[n],getAttachment:()=>null,getRole:n=>opts[n]}},db,save,k)
+ const run=(k,opts={},id='u')=>music({member,guild:g,user:{id},options:{getString:n=>opts[n],getAttachment:()=>opts.file,getRole:n=>opts[n]}},db,save,k)
+ const file={url:'https://cdn.discordapp.com/attachments/a/b/QA.wav',size:1024,name:'QA.wav'}
+ assert.match(await run('play',{file,judul:'Tes Suara'}),/Masuk antrean/)
+ await run('stop')
+ await run('play',{judul:'tes suara'},'other')
+ assert.equal(status(g.id),undefined)
+ g.id='other-guild'
+ await run('play',{judul:'tes suara'})
+ assert.equal(status(g.id),undefined)
+ g.id='guild'
+ assert.match(await run('play',{judul:'tes suara'}),/Masuk antrean/)
+ assert.equal(status(g.id).source,'Unggahan')
+ assert.ok(!JSON.stringify(db).includes('discordapp'))
+ await run('stop')
+ const start=Date.now()
+ const clock=t.mock.method(Date,'now',()=>start+31*60*1000)
+ await run('play',{judul:'tes suara'})
+ assert.equal(status(g.id),undefined)
+ clock.mock.restore()
  await run('play',{judul:'pagi'})
  await run('favorit')
  assert.match(await run('playlist',{aksi:'lihat'}),/Pagi/)

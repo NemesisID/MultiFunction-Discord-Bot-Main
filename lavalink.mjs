@@ -81,14 +81,14 @@ async function publicMetadata(identifier){
  if(!response.ok)throw Error('Pencarian ditolak')
  return response.json()
 }
-export async function youtubeSearch(input){
+export async function youtubeSearch(input,{nodeOnly=false}={}){
  const query=String(input??'').trim().replace(/\s+/g,' ').slice(0,100).toWellFormed()
  const url='https://music.youtube.com/search?q='+encodeURIComponent(query)
  const empty=notice=>({hits:[],notice,url})
  if(!query)return empty('Masukkan judul atau nama artis.')
- const node=manager?.getIdealNode()
- if(!node&&(manager||process.env.PUBLIC_MUSIC_SEARCH==='false'))return empty('Node pencarian Lavalink belum terhubung.')
  try{
+   const node=manager?.getIdealNode()
+   if(!node&&(nodeOnly||manager||process.env.PUBLIC_MUSIC_SEARCH==='false'))return empty('Node pencarian Lavalink belum terhubung.')
    const identifier='ytmsearch:'+query
    const response=await (node?node.rest.resolve(identifier):publicMetadata(identifier))
    if(response?.loadType==='empty')return empty('Tidak ada hasil YouTube Music.')
@@ -101,7 +101,7 @@ export async function youtubeSearch(input){
      seen.add(id)
      const artist=String(info.author||'').slice(0,80)
      const name=[info.title,artist].filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,100)
-     hits.push({name,artist,url:'https://music.youtube.com/watch?v='+id})
+     hits.push({name,title:info.title.slice(0,120),artist,url:'https://music.youtube.com/watch?v='+id})
      if(hits.length===25)break
    }
    return hits.length?{hits,url}:empty('Tidak ada hasil YouTube Music.')

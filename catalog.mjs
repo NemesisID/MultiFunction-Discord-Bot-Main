@@ -46,6 +46,15 @@ export function resolve(query){
  const hit=library(query)[0]
  return hit&&lookup(hit.value.slice(1))
 }
+// Metadata may identify a recording, but only the connected library supplies its audio.
+export function matchRecording(hit){
+ if(!hit?.title||!hit.artist)return
+ const artist=fold(hit.artist).replace(/\s+-\s+topic$/,'')
+ const title=fold(hit.title)
+ if(!artist||!title)return
+ const matches=[...tracks.values()].filter(t=>t.title===title&&fold(t.artist)===artist)
+ if(matches.length===1)return matches[0]
+}
 export function vote(votes,members,id){
  const active=new Set(members.filter(m=>!m.user.bot).map(m=>m.id))
  for(const v of votes)if(!active.has(v))votes.delete(v)

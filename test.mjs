@@ -6,7 +6,7 @@ import {normalize,fresh,successor,nextTrack,commands,offers} from './core.mjs'
 test('panduan musik mengikuti ketersediaan pustaka judul',()=>{
  assert.equal(typeof help,'function')
  assert.match(help(false),/\/play file/)
- assert.doesNotMatch(help(false),/\/play judul/)
+ assert.match(help(false),/\/play judul.*YouTube Music/)
  assert.match(help(true),/\/play judul/)
 })
 const deal={shop:{name:'Steam'},price:{currency:'IDR',amount:49999},cut:50,url:'https://store.steampowered.com/app/1'}

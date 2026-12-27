@@ -14,6 +14,9 @@ const allow={has:()=>true}
 const member={permissions:allow,user:{id:'x'},voice:{}}
 const guild={id:'G',members:{fetch:async()=>member}}
 test('validasi input dashboard',()=>{
+ const play=parse(guild,member,{command:'play',values:{judul:'Audio internal'}})
+ assert.equal(play.options.getString('koleksi'),'Audio internal')
+ assert.equal(play.options.getString('judul'),undefined)
  assert.throws(()=>parse(guild,member,{command:'volume',values:{persen:101}}))
  assert.throws(()=>parse(guild,member,{command:'voice',action:'other'}))
  assert.throws(()=>parse(guild,member,{command:'promo',action:'terbaru',values:{region:'EU'}}))
