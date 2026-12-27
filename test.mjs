@@ -1,4 +1,5 @@
 import {parseFeed,sendDeals} from './deals.mjs'
+import {promoPanel,turnPromo,publishPromo,webOffers} from './promo.mjs'
 import {help} from './theme.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -14,6 +15,75 @@ test('panduan musik mengikuti sakelar YouTube Music',()=>{
 })
 const deal={shop:{name:'Steam'},price:{currency:'IDR',amount:49999},cut:50,url:'https://store.steampowered.com/app/1'}
 const game={id:'a',title:'Example',deal}
+const promos=Array.from({length:14},(_,n)=>normalize({...game,id:String(n),title:'Game '+(n+1)},'ID'))
+const click=(page,index,user='a',guildId='g',ephemeral=false)=>({
+ customId:page.components[0].components[index].custom_id,user:{id:user},guildId,message:{flags:{has:flag=>flag==='Ephemeral'&&ephemeral}}
+})
+test('semua promo dapat dibuka, halaman publik milik pemanggil, anggota lain mendapat salinan privat',()=>{
+ const first=promoPanel(promos,'ID','g','a')
+ assert.equal(first.embeds[0].fields.length,6)
+ assert.match(first.embeds[0].description,/1–6 dari 14/)
+ assert.equal(first.components[0].components[1].disabled,true)
+ const second=turnPromo(click(first,2))
+ assert.equal(second.update,true)
+ const last=turnPromo(click(second.body,3)).body
+ assert.equal(last.components[0].components[2].disabled,true)
+ assert.deepEqual([first,second.body,last].flatMap(p=>p.embeds[0].fields.map(f=>f.name)),promos.map(p=>p.title))
+ assert.deepEqual(turnPromo(click(last,1)).body,second.body)
+ assert.deepEqual(turnPromo(click(last,0)).body,first)
+ assert.equal(turnPromo(click(first,2,'b')).update,false)
+ assert.match(turnPromo(click(first,2,'a','other')).body.content,/promo terbaru/)
+ assert.match(turnPromo({...click(first,2),customId:'promo:invalid:99'}).body.content,/promo terbaru/)
+ assert.equal(promoPanel(promos.slice(0,6),'ID','g','a').components.length,0)
+ assert.deepEqual(webOffers(promos,'ID').offers.map(r=>r.title),promos.map(r=>r.title))
+})
+test('notifikasi mencakup semua promo baru dan tetap dapat dibuka setelah restart',async()=>{
+ const sent=[],channel={send:async body=>sent.push(body)}
+ const guild={id:'g',members:{me:{id:'app'}},channels:{cache:new Map([['dest',channel]])}}
+ const p={channel:'dest',region:'ID',seen:[promos[0].key]}
+ await publishPromo(guild,p,promos)
+ await publishPromo(guild,p,promos)
+ assert.equal(sent.length,1)
+ assert.equal(p.seen.length,14)
+ assert.equal(sent[0].embeds[0].fields[0].name,'Game 2')
+ const saved=JSON.parse(JSON.stringify(p.latest))
+ const {turnPromo:afterRestart}=await import('./promo.mjs?restart')
+ const next=afterRestart(click(sent[0],2),saved)
+ assert.equal(next.update,false)
+ assert.equal(next.body.embeds[0].fields[0].name,'Game 8')
+ const last=afterRestart(click(next.body,3,'a','g',true),saved)
+ assert.equal(last.update,true)
+ assert.equal(last.body.embeds[0].fields[0].name,'Game 14')
+ const failed={...p,seen:[]}
+ channel.send=async()=>{throw Error('offline')}
+ await assert.rejects(publishPromo(guild,failed,promos),/offline/)
+ assert.deepEqual(failed.seen,[])
+})
+test('gagal mengirim kontrol webhook membatalkan notifikasi agar bisa dicoba ulang',async()=>{
+ let removed=false
+ const me={id:'app'}
+ const hook={owner:me,name:'Kolega Promo',token:'stub',send:async()=>({delete:async()=>{removed=true}})}
+ const c={fetchWebhooks:async()=>[hook],send:async()=>{throw Error('no permission')}}
+ const g={id:'g',members:{me},channels:{cache:new Map([['dest',c]])}}
+ const p={channel:'dest',region:'ID',delivery:'webhook',seen:[]}
+ await assert.rejects(publishPromo(g,p,promos),/no permission/)
+ assert.equal(removed,true)
+ assert.deepEqual(p.seen,[])
+ assert.equal(p.latest,undefined)
+})
+test('webhook biasa memakai kontrol bot, webhook aplikasi membawa tombol sendiri',async()=>{
+ for(const applicationId of [null,'app']){
+   const sent=[],buttons=[],me={id:'app'}
+   const hook={owner:me,name:'Kolega Promo',token:'stub',applicationId,send:async body=>sent.push(body)}
+   const c={fetchWebhooks:async()=>[hook],send:async body=>buttons.push(body)}
+   const g={id:'g',members:{me},channels:{cache:new Map([['dest',c]])}}
+   await publishPromo(g,{channel:'dest',region:'ID',delivery:'webhook',seen:[]},promos)
+   assert.equal(sent.length,1)
+   assert.equal(buttons.length,applicationId?0:1)
+   if(!applicationId)assert.equal(sent[0].components,undefined)
+   assert.equal(turnPromo(click(buttons[0]||sent[0],3)).body.embeds[0].fields.length,2)
+ }
+})
 test('harga toko tidak dikonversi',()=>{
  assert.equal(normalize(game,'ID').amount,49999)
  assert.equal(normalize(game,'US'),null)

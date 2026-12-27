@@ -123,8 +123,14 @@ Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Ma
 
 1. Uji `/promo terbaru region:ID`. RSS mencakup promo terbaru untuk ID/IDR dan US/USD. Pencarian dan filter hanya berlaku untuk isi feed, dengan cache 10 menit.
 2. Jalankan `/promo atur channel:#promo region:ID diskon:50 menit:60 kirim:webhook`. Bot membuat atau memakai kembali webhook **Kolega Promo** di channel tersebut. Tidak perlu menyalin URL webhook. Gunakan `kirim:bot` untuk pengiriman biasa.
-3. Cek `/promo status` dan gunakan `/promo uji` untuk mengirim satu pesan uji. Pengiriman pertama dapat langsung menampilkan hingga enam promo. Bot memeriksa feed setiap 15–1440 menit sesuai pengaturan, menampilkan hingga enam promo baru dan menandai seluruh hasil yang cocok sebagai sudah diperiksa.
+3. Cek `/promo status` dan gunakan `/promo uji` untuk mengirim satu pesan uji. Bot memeriksa feed setiap 15–1440 menit sesuai pengaturan. Seluruh promo baru dalam satu pemeriksaan bisa dibuka per enam hasil. Bot mencatatnya setelah pengiriman berhasil.
 4. Satu server memiliki satu aturan. `/promo mati` menghentikan pengiriman. Webhook tetap ada dan dapat dihapus melalui pengaturan Integrations Discord.
+
+### Menelusuri halaman promo
+
+Gunakan `/promo terbaru` atau `/promo cari`. Jika hasilnya lebih dari enam, tombol **Awal**, **Sebelumnya**, **Berikutnya**, dan **Akhir** muncul di bawah daftar. Pemanggil perintah mengubah halaman pesan asli. Anggota lain dan pembaca notifikasi membuka salinan pribadi. Untuk webhook biasa, Kolega mengirim tombol lewat pesan pendamping di channel yang sama. Pastikan Kolega bisa mengirim pesan di sana.
+
+Pencarian disimpan hingga 30 menit. Notifikasi beberapa halaman terakhir pada setiap server tersimpan di data bot dan tetap bisa dibuka setelah restart. Panel terdahulu tersedia hingga 24 jam selama masih masuk cache 128 panel. Jika tombol kedaluwarsa, jalankan pencarian lagi. Untuk memeriksa promo yang sudah ditandai sebelum pembaruan, gunakan `/promo terbaru` dengan filter yang sama.
 
 ## 5. Perbaikan cepat
 

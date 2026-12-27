@@ -71,5 +71,19 @@ export async function delivery(channel,me,mode){
 export async function sendDeals(g,p,body){
  const channel=g.channels.cache.get(p.channel)
  const target=await delivery(channel,g.members.me,p.delivery)
- await target.send({...body,allowedMentions:{parse:[]}})
+ const allowedMentions={parse:[]}
+ if(p.delivery==='webhook'&&body.components?.length){
+   if(target.applicationId===g.members.me.id)return target.send({...body,withComponents:true,allowedMentions})
+   // A regular incoming webhook cannot receive button interactions.
+   const {components,...message}=body
+   const posted=await target.send({...message,allowedMentions})
+   try{
+     await channel.send({content:'Buka halaman promo lainnya secara pribadi',components,allowedMentions})
+   }catch(error){
+     await posted.delete().catch(()=>{})
+     throw error
+   }
+   return
+ }
+ await target.send({...body,allowedMentions})
 }

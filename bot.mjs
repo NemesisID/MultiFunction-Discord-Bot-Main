@@ -1,9 +1,10 @@
-import {accent,help,reply,response} from './theme.mjs'
+import {help,reply,response} from './theme.mjs'
 import {audioFeatures,youtubeEnabled} from './audio-config.mjs'
 import {delivery,sendDeals} from './deals.mjs'
-import {Client,Events,GatewayIntentBits as Intent,escapeMarkdown} from 'discord.js'
+import {promoPanel,turnPromo,publishPromo,webOffers} from './promo.mjs'
+import {Client,Events,GatewayIntentBits as Intent} from 'discord.js'
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
-import {commands,offers,fresh} from './core.mjs'
+import {commands,offers} from './core.mjs'
 import {startAudio,music,checkListeners,status,restore} from './music.mjs'
 import {label,youtubeSearch} from './lavalink.mjs'
 import {playerPanel,searchPanel,choose,picked} from './panel.mjs'
@@ -28,16 +29,10 @@ function serial(id,fn){
  jobs.set(id,safe)
  return task
 }
-function card(items,p){
- const format=new Intl.NumberFormat('id-ID',{style:'currency',currency:p.region==='ID'?'IDR':'USD',maximumFractionDigits:p.region==='ID'?0:2})
- return {embeds:[{color:accent,author:{name:'KOLEGA   /   PROMO GAME'},title:'Diskon '+(p.region==='ID'?'Indonesia 🇮🇩':'Amerika Serikat 🇺🇸'),
- fields:items.slice(0,6).map(d=>({name:escapeMarkdown(d.title).slice(0,230),value:'**'+(d.amount===0?'GRATIS':format.format(d.amount))+'**  ·  −'+d.cut+'%  ·  ['+d.shop+']('+d.url+')'+(Date.parse(d.expiry)?'  ·  berakhir <t:'+Math.floor(Date.parse(d.expiry)/1000)+':R>':'')})),
- footer:{text:'IsThereAnyDeal '+(process.env.ITAD_KEY?'API':'RSS')+' • Periksa harga dan kupon saat checkout'},timestamp:new Date().toISOString()}]}
-}
 function settings(p){
  return '<#'+p.channel+'> • '+(p.delivery||'bot')+' • '+p.region+' • '+p.store+' • ≥ '+p.min+'% • tiap '+p.minutes+' menit • '+(p.title||'semua judul')+(p.error?' • Pemeriksaan gagal, cek log bot di VPS.':'')
 }
-async function promo(i,s,admin){
+async function promo(i,s,admin,web=false){
  const o=i.options,k=o.getSubcommand()
  if(k==='status')return s.promo?settings(s.promo):'Notifikasi nonaktif.'
  if(['atur','mati','uji'].includes(k)&&!admin)return 'Butuh izin Kelola Server.'
@@ -67,7 +62,8 @@ async function promo(i,s,admin){
    return 'Notifikasi aktif • '+settings(p)
  }
  const items=await offers(p)
- return items.length?card(items,p):'Tidak ada diskon yang cocok dengan mata uang region '+p.region+' dalam hasil pencarian. Coba judul atau toko lain.'
+ if(!items.length)return 'Tidak ada diskon yang cocok dengan mata uang region '+p.region+' dalam hasil pencarian. Coba judul atau toko lain.'
+ return web?webOffers(items,p.region):promoPanel(items,p.region,i.guildId,i.user.id)
 }
 async function notify(g,p,initial){
  if(!p||Date.now()<p.next)return
@@ -75,9 +71,7 @@ async function notify(g,p,initial){
  try{
    const items=initial||await offers(p)
    if(state(g.id).promo!==p)return
-   const batch=fresh(items,p).slice(0,6)
-   if(batch.length)await sendDeals(g,p,card(batch,p))
-   p.seen=[...new Set([...p.seen,...items.map(d=>d.key)])].slice(-1500)
+   await publishPromo(g,p,items)
    p.error=false
  }catch(e){console.warn('Notifikasi promo gagal',e.code||e.name);p.error=true}
  save()
@@ -114,6 +108,10 @@ client.on(Events.InteractionCreate,async i=>{
      await i.deferReply({flags:64})
      const result=await roleJob(i.guildId,()=>checkOwnRole(i,state(i.guildId),save))
      return await i.editReply(reply(i,'autorole',result))
+   }
+   if(i.isButton()&&i.customId.startsWith('promo:')){
+     const {update,body}=turnPromo(i,db[i.guildId]?.promo?.latest)
+     return await (update?i.update(body):i.reply({...body,flags:64}))
    }
    if(i.isButton()&&i.customId.startsWith('find:')){
      if(!youtubeEnabled())return await i.reply({content:'Pencarian YouTube Music nonaktif.',flags:64})
@@ -172,7 +170,7 @@ client.on(Events.InteractionCreate,async i=>{
      50013:i.commandName==='autorole'?'Periksa Manage Roles, posisi role Kolega dan izin reaksi di channel panel.':'Izin Kolega di channel tujuan belum cukup. Periksa izin kategori dan channel.'
    }
    const message=/^(Admin perlu|IsThereAnyDeal|Toko tidak)/.test(e.message)?e.message:details[e.code]||'Permintaan gagal. Periksa izin bot, batas server, dan log bot di VPS.'
-   const error=reply(i,i.commandName||(i.customId?.startsWith('v:')?'voice':'music'),message)
+   const error=reply(i,i.commandName||(i.customId?.startsWith('v:')?'voice':i.customId?.startsWith('promo:')?'promo':'music'),message)
    const body=typeof error==='string'?{content:error}:error
    await (i.deferred?i.editReply(body):i.reply({...body,flags:64})).catch(()=>{})
  }
@@ -209,13 +207,13 @@ client.once(Events.ClientReady,async()=>{
      const s=state(g.id),p=s.promo
      const channels=[...g.channels.cache.values()].filter(c=>[0,2,5].includes(c.type)&&c.permissionsFor(m).has('ViewChannel'))
      return {...roleView(g,m,s),features:audioFeatures(),guild:g.name,user:m.displayName,online:Math.floor(process.uptime()),lobby:s.lobby,configured:!!process.env.ITAD_KEY,
-       promo:p&&{...p,seen:undefined},audio,engine,stay:!!s.stay,effect:s.effect||"normal",current:m.voice.channelId,
+       promo:p&&{...p,seen:undefined,latest:undefined},audio,engine,stay:!!s.stay,effect:s.effect||"normal",current:m.voice.channelId,
        channels:channels.map(c=>({id:c.id,name:c.name,type:c.type})),
        rooms:channels.filter(c=>s.rooms[c.id]).map(c=>({id:c.id,name:c.name,owner:s.rooms[c.id].owner,limit:c.userLimit,
        members:[...c.members.values()].map(u=>({id:u.id,name:u.displayName}))}))}
    },run(i,d){
      if(d.command==='autorole')return roleJob(i.guildId,()=>configure(i,d.action,state(i.guildId),save))
-     if(d.command==='promo')return promo(i,state(i.guildId),true)
+     if(d.command==='promo')return promo(i,state(i.guildId),true,true)
      return serial(i.guildId,()=>d.command==='voice'?voice(i,d.action,state(i.guildId),save,true):music(i,state(i.guildId),save))
    }})
    const {connectBot}=await import('./bridge.mjs')
