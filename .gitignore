@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+!.env.vps.example
+node_modules/
+data/
+music/*
+!music/.gitkeep
+*.log
+*.zip
