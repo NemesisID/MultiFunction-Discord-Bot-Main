@@ -19,7 +19,7 @@ export function roomPanel(c){
    text('**Akses anggota**'),
    menu('access','Kunci, sembunyikan, dan atur anggota…',['lock','unlock','hide','show','trust','untrust','block','unblock','kick']),
    divider(),row([button('info','Info ruang',1),button('claim','Ambil alih'),button('hapus','Hapus ruang',4)]),
-   text('-# Kolega memilih pemilik baru saat kamu keluar. Ruang dihapus saat kosong.')
+   text('-# Nama ruang tersimpan untuk pemilik di server ini. Saat pemilik keluar, Kolega memilih pengganti. Ruang dihapus saat kosong.')
  ]}]}
 }
 async function postPanel(c,room,save){
@@ -42,10 +42,20 @@ export async function prompt(i,key){
  }else return false
  return true
 }
+export function rememberRoomName(s,id,name,save,explicit=false){
+ const room=s.rooms[id]
+ if(!room||!name?.trim()||(!explicit&&room.lastName===name))return
+ room.lastName=name
+ s.roomNames??={}
+ s.roomNames[room.owner]=name
+ save()
+}
 export async function reconcile(g,s,save,id){
  const room=s.rooms[id]
  if(!room)return
  const c=g.channels.cache.get(id)
+ // Recover edits made while offline, before handing the room to another member.
+ if(c&&room.lastName!==undefined)rememberRoomName(s,id,c.name,save)
  const owner=c&&successor([...c.members.values()],room.owner)
  if(!owner){
    if(c)await c.delete('Ruang sementara kosong')
@@ -65,11 +75,12 @@ export async function joined(member,s,save){
  if(!lobby || lobby.id!==s.lobby || member.user.bot)return
  const existing=Object.keys(s.rooms).find(id=>s.rooms[id].owner===member.id && g.channels.cache.has(id))
  if(existing)return member.voice.setChannel(existing)
- const c=await g.channels.create({name:('🎧 '+member.displayName).slice(0,90),type:2,parent:lobby.parentId,
+ const name=s.roomNames?.[member.id]||('🎧 '+member.displayName).slice(0,90)
+ const c=await g.channels.create({name,type:2,parent:lobby.parentId,
    permissionOverwrites:[...lobby.permissionOverwrites.cache.values()].filter(p=>![member.id,g.client.user.id].includes(p.id)).concat([
    {id:member.id,type:1,allow:['ViewChannel','Connect','ReadMessageHistory']},
    {id:g.client.user.id,type:1,allow:['ViewChannel','Connect','Speak','ManageChannels','MoveMembers','ManageRoles','SendMessages','ReadMessageHistory','EmbedLinks']}])})
- s.rooms[c.id]={owner:member.id,trusted:[],blocked:[]};save()
+ s.rooms[c.id]={owner:member.id,lastName:c.name??name,trusted:[],blocked:[]};save()
  try{
    if(member.voice.channelId!==lobby.id)return await reconcile(g,s,save,c.id)
    await member.voice.setChannel(c)
@@ -114,7 +125,9 @@ export async function voice(i,key,s,save,admin){
  if(key==='nama'){
    const name=value??o?.getString('teks')?.trim()
    if(!name)return 'Nama tidak boleh kosong.'
-   await c.setName(name)
+   const updated=await c.setName(name)
+   rememberRoomName(s,c.id,updated?.name??name,save,true)
+   return 'Nama ruang disimpan untuk pemilik. Nama ini akan dipakai lagi saat membuat ruang di server ini.'
  }else if(key==='limit'||key==='bitrate'){
    const n=Number(value??o?.getInteger(key==='limit'?'jumlah':'kbps'))
    if(!Number.isInteger(n)||n<(key==='limit'?0:8)||n>(key==='limit'?99:384))return 'Angka di luar batas.'

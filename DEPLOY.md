@@ -113,6 +113,8 @@ Lagu yang disimpan lewat `/favorit` atau `/playlist` menyimpan ID YouTube Music.
 
 Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Masuk ke lobi dan buka ikon chat pada **ruang yang baru dibuat**. Uji menu pengaturan dan akses. Panel lama di channel teks terpisah bisa dihapus setelah pengujian. Pemilik atau pengelola yang masuk ke ruang bisa memperbarui panel dengan `/voice panel`.
 
+Ubah nama lewat panel, `/voice nama teks:Ruang sore`, dashboard, atau pengaturan channel Discord. Setelah semua anggota keluar, buat ruang baru lewat lobi. Kolega memakai nama terakhir yang disimpan untuk pemilik di server tersebut. Pergantian pemilik tidak menyalin nama ke akun berikutnya. Izin dan kapasitas tetap berlaku per ruang. Pertahankan `data/kolega.json` saat memperbarui bot. Untuk ruang yang sudah terhapus sebelum pembaruan, atur nama sekali lagi.
+
 ### Role lewat reaksi
 
 1. Siapkan role biasa tanpa izin moderasi, di bawah role Kolega dan pengelola. Pengelola memerlukan Manage Server dan Manage Roles.

@@ -11,7 +11,7 @@ import {label,youtubeSearch} from './lavalink.mjs'
 import {playerPanel,searchPanel,choose,picked} from './panel.mjs'
 import {dashboard,link} from './web.mjs'
 import {configure,react,roleView,checkOwnRole} from './roles.mjs'
-import {voice,joined,reconcile,prompt,panelMenu} from './voice.mjs'
+import {voice,joined,reconcile,prompt,panelMenu,rememberRoomName} from './voice.mjs'
 const client=new Client({intents:[Intent.Guilds,Intent.GuildVoiceStates,Intent.GuildMessages,Intent.GuildMessageReactions,Intent.GuildExpressions??Intent.GuildEmojisAndStickers],allowedMentions:{parse:[]}})
 startAudio(client)
 mkdirSync('data',{recursive:true})
@@ -190,6 +190,11 @@ client.on(Events.VoiceStateUpdate,(a,b)=>{
    if(a.channelId)await reconcile(g,s,save,a.channelId)
    if(b.channelId&&b.channelId===s.lobby&&b.member)await joined(b.member,s,save)
  })
+})
+client.on(Events.ChannelUpdate,(before,after)=>{
+ const {guildId,id,name}=after
+ const s=db[guildId]
+ if(before.name!==name&&s?.rooms[id])serial(guildId,()=>rememberRoomName(s,id,name,save))
 })
 client.on(Events.ChannelDelete,c=>{
  const s=db[c.guildId]
