@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events'
 import {Shoukaku} from 'shoukaku'
 import {refresh,library,resolve} from './catalog.mjs'
 import {searchPanel,choose,playerPanel} from './panel.mjs'
-import {configure,allowed,youtubeSearch} from './lavalink.mjs'
+import {configure,allowed,youtubeSearch,nodeConfig} from './lavalink.mjs'
 import {music,status,startAudio} from './music.mjs'
 
 test('Judul mencari metadata di Lavalink tanpa sumber lokal atau pemutaran',async t=>{
@@ -39,11 +39,20 @@ test('Kegagalan node menghasilkan tautan resmi saja',async t=>{
  assert.equal(r.url,'https://music.youtube.com/search?q=piano%20%26%20jazz')
  assert.match(r.notice,/gagal/)
 })
-test('Node wajib HTTPS. Unggahan tidak dikirim ke Lavalink',()=>{
+test('HTTPS default dan unggahan tetap privat',()=>{
  for(const url of ['http://example.org','https://a:b@host','https://host/test']){
    assert.throws(()=>configure(null,null,{LAVALINK_URL:url,LAVALINK_PASSWORD:'test'}))
  }
  assert.equal(allowed({url:'https://cdn.discordapp.com/file.mp3'}),false)
+})
+test('HTTP dan WS hanya aktif bila dipilih secara eksplisit',()=>{
+ const config={LAVALINK_URL:'http://node.example:2333',LAVALINK_PASSWORD:'dummy',LAVALINK_SECURE:'false'}
+ assert.deepEqual(nodeConfig(config),{name:'audio',url:'node.example:2333',auth:'dummy',secure:false})
+ assert.equal(nodeConfig({LAVALINK_URL:'https://node.example',LAVALINK_PASSWORD:'dummy'}).secure,true)
+ for(const override of [{LAVALINK_SECURE:'true'},{LAVALINK_SECURE:'0'},{LAVALINK_PASSWORD:''},
+   {LAVALINK_URL:'https://node.example'},{LAVALINK_URL:'http://node.example/v4'},{LAVALINK_URL:'http://user:pass@node.example'}]){
+   assert.throws(()=>nodeConfig({...config,...override}))
+ }
 })
 test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>{
  process.env.LAVALINK_PRIVATE_CATALOG='true'

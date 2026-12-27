@@ -43,13 +43,16 @@ Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dih
 
 ### Pilihan mesin audio
 
+- Pilih protokol sesuai origin. LAVALINK_SECURE=true (default) memakai HTTPS/WSS. LAVALINK_SECURE=false memerlukan URL http://host:2333 dan memakai HTTP/WS. Koneksi tanpa TLS mengirim sandi dan data sesi voice tanpa enkripsi. Gunakan jaringan privat atau reverse proxy TLS untuk koneksi antarhost. Tidak ada penurunan otomatis dari HTTPS ke HTTP.
+- Saat startup, variabel panel host didahulukan, lalu .env lokal dan terakhir lavalink.env dari repo produksi. Hindari nilai kosong di panel atau .env jika ingin menggunakan nilai produksi. Simpan DISCORD_TOKEN, BRIDGE_SECRET dan ITAD_KEY di panel host atau .env lokal saja. Jangan bagikan lavalink.env atau riwayat repo kepada pihak lain. Jika akses berubah, rotasi sandi Lavalink.
+- Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik saat konfigurasi node kosong. Node privat harus mendukung pencarian YouTube Music agar hasil metadata muncul.
 - Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di Altare. Pemutaran lokal tetap mengambil lagu dari internet. Server VPS tidak menjalankan proses audio.
 - Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari Altare, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di Altare jika menerima penggunaan operator pihak ketiga.
 
     LAVALINK_URL=https://lavalink-v4.triniumhost.com
     LAVALINK_PASSWORD=free
 
-- Shoukaku 4.3.0 menggunakan HTTPS dan WSS. Gunakan Lavalink 4.2+ dengan DAVE dan dukungan HTTP. Operator memproses URL lagu, ID server, ID channel dan data autentikasi sesi voice Discord. Jangan berikan DISCORD_TOKEN, BRIDGE_SECRET atau kata sandi lain ke operator. Jika Anda memerlukan kontrol penuh, gunakan node privat sesuai panduan VPS. Gunakan salah satu node pada satu waktu.
+- Gunakan Lavalink 4.2+ dengan DAVE dan dukungan HTTP. Operator memproses URL lagu, ID server, ID channel dan data autentikasi sesi voice Discord. Jangan berikan DISCORD_TOKEN, BRIDGE_SECRET atau kata sandi lain ke operator. Jika Anda memerlukan kontrol penuh, gunakan node privat sesuai panduan VPS. Gunakan salah satu node pada satu waktu.
 - Unggahan Discord selalu memakai jalur Altare. Katalog kustom juga tetap di Altare kecuali LAVALINK_PRIVATE_CATALOG=true, khusus untuk node privat tepercaya. Jika sesi publik sedang berjalan, gunakan /stop sebelum memutar unggahan. Tidak ada penerusan URL bebas dari chat.
 - Saat node terputus, pemulihan memeriksa antrean tersimpan setiap menit. Sesi baru memilih mesin yang tersedia, dimulai dari awal lagu. Perintah /seek detik:30 hanya berlaku untuk trek yang bisa dicari posisinya di Lavalink. Durasi mungkin tidak diketahui sampai node membaca berkas. Jika node gagal memuat tiga lagu berturut-turut, percobaan berikutnya ditunda lima menit.
 - /previous, /history, /replay, /sleep menit:30 (0 membatalkan), /autoplay mode:aktif. Autoplay memprioritaskan artis yang sama lalu memilih trek lain dari pustaka berizin di luar sepuluh lagu terakhir. Riwayat, timer dan autoplay hanya berlaku untuk sesi berjalan. Efek bass, vokal dan treble memakai filter sesuai mesin.

@@ -5,11 +5,22 @@ const presets={
  normal:[],bass:[[0,.25],[1,.2],[2,.1]],vokal:[[7,.18],[8,.16],[9,.1]],treble:[[10,.1],[11,.16],[12,.18]]
 }
 
-export function configure(client,onLoss,env=process.env){
+export function nodeConfig(env){
  if(!env.LAVALINK_URL)return
- const url=new URL(env.LAVALINK_URL)
- if(!env.LAVALINK_PASSWORD||url.protocol!=='https:'||url.href!==url.origin+'/')throw Error('Lavalink memerlukan origin HTTPS dan password.')
- const node={name:'audio',url:url.host,auth:env.LAVALINK_PASSWORD,secure:true}
+ const setting=env.LAVALINK_SECURE??'true'
+ if(!['true','false'].includes(setting))throw Error('LAVALINK_SECURE harus true atau false.')
+ const secure=setting==='true'
+ let url
+ try{url=new URL(env.LAVALINK_URL)}catch{throw Error('LAVALINK_URL tidak valid.')}
+ if(!env.LAVALINK_PASSWORD?.trim()||url.protocol!==(secure?'https:':'http:')||url.href!==url.origin+'/'){
+   throw Error('Periksa password dan origin Lavalink tanpa path. Protokol harus sesuai dengan LAVALINK_SECURE.')
+ }
+ return {name:'audio',url:url.host,auth:env.LAVALINK_PASSWORD,secure}
+}
+export function configure(client,onLoss,env=process.env){
+ const node=nodeConfig(env)
+ if(!node)return
+ if(!node.secure)console.warn('Lavalink HTTP/WS tanpa TLS. Sandi dan data sesi voice tidak terenkripsi.')
  manager=new Shoukaku(new Connectors.DiscordJS(client),[node],{
    reconnectTries:8,reconnectInterval:5,restTimeout:12,voiceConnectionTimeout:15,moveOnDisconnect:false
  })
