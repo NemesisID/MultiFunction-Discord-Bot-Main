@@ -4,9 +4,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalize,fresh,successor,nextTrack,commands,offers} from './core.mjs'
 test('panduan musik mengikuti ketersediaan pustaka judul',()=>{
+ process.env.MUSIC_PLAYBACK_ENABLED='false'
+ process.env.YOUTUBE_MUSIC_ENABLED='false'
+ assert.doesNotMatch(help(true),/\/play |\/search/)
+ process.env.MUSIC_PLAYBACK_ENABLED='true'
+ process.env.YOUTUBE_MUSIC_ENABLED='true'
  assert.equal(typeof help,'function')
  assert.match(help(false),/\/play file/)
- assert.match(help(false),/\/play judul.*YouTube Music/)
+ assert.match(help(false),/\/play judul/)
  assert.match(help(true),/\/play judul/)
 })
 const deal={shop:{name:'Steam'},price:{currency:'IDR',amount:49999},cut:50,url:'https://store.steampowered.com/app/1'}

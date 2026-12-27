@@ -4,8 +4,35 @@ import {EventEmitter} from 'node:events'
 import {Shoukaku} from 'shoukaku'
 import {refresh,library,resolve} from './catalog.mjs'
 import {searchPanel,choose,playerPanel} from './panel.mjs'
-import {configure,allowed,youtubeSearch,nodeConfig} from './lavalink.mjs'
-import {music,status,startAudio} from './music.mjs'
+import {configure,allowed,youtubeSearch,nodeConfig,playRemote} from './lavalink.mjs'
+import {music,status,startAudio,restore} from './music.mjs'
+
+process.env.MUSIC_PLAYBACK_ENABLED='true'
+process.env.YOUTUBE_MUSIC_ENABLED='true'
+process.env.PUBLIC_MUSIC_SEARCH='true'
+
+test('mode mati memblokir play, playlist, pencarian, dan restore 24/7 tanpa menghapus antrean',async t=>{
+ t.after(()=>{process.env.MUSIC_PLAYBACK_ENABLED='true';process.env.YOUTUBE_MUSIC_ENABLED='true'})
+ const request=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected network')})
+ const g={id:'off',channels:{cache:{get:()=>{throw Error('unexpected restore')}}}}
+ const db={stay:true,playback:{channel:'v',ids:['saved']}}
+ const i={guild:g,member:{permissions:{has:()=>true},voice:{channel:{id:'v',type:2}}},user:{id:'1'},
+   options:{getString:n=>({judul:'Piano',aksi:'putar'})[n],getAttachment:()=>null}}
+ for(const value of [undefined,'false','typo']){
+   for(const key of ['MUSIC_PLAYBACK_ENABLED','YOUTUBE_MUSIC_ENABLED']){
+     if(value===undefined)delete process.env[key]
+     else process.env[key]=value
+   }
+   for(const action of ['play','playlist','resume','stay'])assert.match(await music(i,db,()=>{},action),/pemutaran.*nonaktif/i)
+   await restore(g,db,()=>{})
+   const r=await youtubeSearch('Piano')
+   assert.match(r.notice,/nonaktif/)
+   assert.equal(r.url,undefined)
+   assert.equal(searchPanel(i,r).components?.length||0,0)
+ }
+ assert.equal(request.mock.callCount(),0)
+ assert.deepEqual(db.playback.ids,['saved'])
+})
 
 test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async t=>{
  assert.equal(library().length,0)
@@ -23,7 +50,9 @@ test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async
  i.member.permissions={has:()=>true}
  assert.match(await music(i,{},()=>{},'play'),/Masuk ke voice/)
  i.member.voice.channel={type:2,id:'v'}
+ process.env.PUBLIC_MUSIC_SEARCH='false'
  const missing=await music(i,{},()=>{},'play')
+ process.env.PUBLIC_MUSIC_SEARCH='true'
  assert.match(missing,/Lavalink/)
  assert.match(missing,/\/play.*file/)
  assert.equal(request.mock.callCount(),1)
@@ -68,7 +97,60 @@ test('HTTP dan WS hanya aktif bila dipilih secara eksplisit',()=>{
    assert.throws(()=>nodeConfig({...config,...override}))
  }
 })
+test('judul online CC0 masuk voice lewat Shoukaku tanpa YT, pustaka, atau berkas pengguna',async t=>{
+ process.env.YOUTUBE_MUSIC_ENABLED='false'
+ t.after(()=>{process.env.YOUTUBE_MUSIC_ENABLED='true'})
+ const file='https://upload.wikimedia.org/wikipedia/commons/a/af/Piano.ogg'
+ const row={title:'Piano Sonata',duration:125000,source:'wikimedia_audio',provider:'wikimedia_audio',mature:false,
+   license:'cc0',license_version:'1.0',license_url:'https://creativecommons.org/publicdomain/zero/1.0/deed.en/',url:file}
+ const invalid=[{license:'by'},{license_url:''},{url:'https://music.youtube.com/watch?v=invalid'},{url:file+'.mid'},{mature:true}]
+ const request=t.mock.method(globalThis,'fetch',async url=>{
+   assert.equal(url.origin,'https://api.openverse.org')
+   assert.equal(url.searchParams.get('license'),'cc0')
+   const results=invalid.map(data=>({...row,...data}))
+   if(url.searchParams.get('q')==='piano sonata')results.push(row)
+   return Response.json({results})
+ })
+ const played=[],queries=[]
+ const node={rest:{async resolve(url){
+   queries.push(url)
+   return {loadType:'track',data:{encoded:'fixture',info:{sourceName:'http',uri:file}}}
+ }}}
+ const remote=Object.assign(new EventEmitter(),{node,async playTrack(body){played.push(body);this.emit('start',body)}})
+ t.mock.method(Shoukaku.prototype,'getIdealNode',()=>node)
+ const join=t.mock.method(Shoukaku.prototype,'joinVoiceChannel',async()=>remote)
+ t.mock.method(Shoukaku.prototype,'leaveVoiceChannel',async()=>{})
+ configure(new EventEmitter(),()=>{},{LAVALINK_URL:'https://node.invalid',LAVALINK_PASSWORD:'fake'})
+ const i={guild:{id:'online',shardId:0},member:{permissions:{has:()=>true},voice:{channel:{id:'vc',type:2}}},user:{id:'u'}}
+ const play=async title=>{
+   i.options={getString:n=>n==='judul'?title:null,getAttachment:()=>null}
+   return music(i,{},()=>{},'play')
+ }
+ assert.match(await play('absent'),/CC0/)
+ assert.equal(join.mock.callCount(),0)
+ assert.match(await play('piano sonata'),/Masuk antrean/)
+ await new Promise(done=>setImmediate(done))
+ assert.equal(join.mock.calls[0].arguments[0].channelId,'vc')
+ assert.equal(status('online').state,'playing')
+ assert.match(status('online').source,/CC0/)
+ assert.deepEqual(queries,[file])
+ assert.equal(played.length,1)
+ await play('piano sonata')
+ assert.equal(request.mock.callCount(),2)
+ assert.equal(status('online').queue.length,1)
+ await music(i,{},()=>{},'stop')
+})
+test('metadata YouTube aktif tidak mengizinkan sumber video atau pengalihan media untuk voice',async()=>{
+ const t={name:'Audio uji',source:'Wikimedia CC0',url:'https://upload.wikimedia.org/wikipedia/commons/3/37/Test.ogg'}
+ for(const info of [{sourceName:'youtube',uri:t.url},{sourceName:'http',uri:'https://other.example/test.ogg'}]){
+   const remote={node:{rest:{resolve:async()=>({loadType:'track',data:{encoded:'mock',info}})}},playTrack:()=>assert.fail('Unexpected playback')}
+   await assert.rejects(playRemote({remote},t,AbortSignal.timeout(2000)),/Sumber audio/)
+ }
+})
+
 test('/play judul tanpa pustaka mencari di node dan tidak meneruskan audio dari hasil metadata',async t=>{
+ process.env.PUBLIC_MUSIC_SEARCH='false'
+ t.after(()=>{process.env.PUBLIC_MUSIC_SEARCH='true'})
  const requests=[]
  const node={rest:{async resolve(query){
    requests.push(query)
@@ -97,7 +179,7 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
    if(url==='ytmsearch:midnite kruiser')return {loadType:'search',data:[{encoded:'unused',info:{identifier:'12345678901',title:'Midnight Cruiser',author:'Kolega - Topic'}}]}
    if(url==='ytmsearch:Space Echo')return {loadType:'empty'}
    if(!url.startsWith('https://audio.example.org/'))throw Error('unexpected provider')
-   return {loadType:'track',data:{encoded:'abc',info:{length:90000,isSeekable:true}}}
+   return {loadType:'track',data:{encoded:'abc',info:{sourceName:'http',length:90000,isSeekable:true}}}
  }}}
  const remote=Object.assign(new EventEmitter(),{
    node,position:15000,

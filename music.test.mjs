@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {catalog,refresh,resolve,library,vote} from './catalog.mjs'
+process.env.MUSIC_PLAYBACK_ENABLED='true'
+process.env.PUBLIC_MUSIC_SEARCH='false'
+process.env.YOUTUBE_MUSIC_ENABLED='false'
 const base='https://library.example/catalog.json'
 const row={id:'one',title:'Pagi',artist:'Éka',album:'Kota',duration:130,url:'one.ogg'}
 const rows=[{...row,id:'two',title:'Pagi Cerah',url:'two.mp3'},row]

@@ -1,4 +1,6 @@
 import {Shoukaku,Connectors} from 'shoukaku'
+import {playbackEnabled,youtubeEnabled} from './audio-config.mjs'
+import {isCommonsTrack} from './commons.mjs'
 let manager
 const closing=new Map()
 const presets={
@@ -35,7 +37,7 @@ export const online=()=>!!manager?.getIdealNode()
 export const label=()=>!manager?'FFmpeg':online()?'Lavalink':'Lavalink offline'
 export function allowed(t){
  // Never send signed Discord attachments or arbitrary user URLs to shared nodes.
- return !!t?.id&&process.env.LAVALINK_PRIVATE_CATALOG==='true'
+ return playbackEnabled()&&(isCommonsTrack(t)||!!t?.id&&process.env.LAVALINK_PRIVATE_CATALOG==='true')
 }
 export async function join(g,c){
  await closing.get(g.id)
@@ -53,6 +55,8 @@ export async function playRemote(s,t,signal){
  if(signal.aborted)return
  if(result?.loadType!=='track'||!result.data?.encoded)throw Error('Audio tidak ditemukan')
  const {encoded,info}=result.data
+ if(info?.sourceName!=='http')throw Error('Sumber audio tidak diizinkan')
+ if(isCommonsTrack(t)&&info.uri!==t.url)throw Error('Sumber audio berubah')
  if(info?.length>0)t.duration=Math.round(info.length/1000)
  t.seekable=!!info?.isSeekable
  const equalizer=(presets[s.db.effect]||[]).map(([band,gain])=>({band,gain}))
@@ -82,6 +86,7 @@ async function publicMetadata(identifier){
  return response.json()
 }
 export async function youtubeSearch(input,{nodeOnly=false}={}){
+ if(!youtubeEnabled())return {hits:[],notice:'Pencarian YouTube Music nonaktif.'}
  const query=String(input??'').trim().replace(/\s+/g,' ').slice(0,100).toWellFormed()
  const url='https://music.youtube.com/search?q='+encodeURIComponent(query)
  const empty=notice=>({hits:[],notice,url})

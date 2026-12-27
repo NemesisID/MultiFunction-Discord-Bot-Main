@@ -32,19 +32,29 @@ Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah dit
 ## Fitur lain
 
 - /voice setup lobi:Lobi dengan lobi voice permanen dalam kategori. Panel muncul di chat ruang yang dibuat. Gunakan /voice panel untuk memulihkannya.
-- /play judul mencari metadata YouTube Music melalui node Lavalink sendiri. Audio untuk voice berasal dari unggahan pengguna atau pustaka berizin. Unggahan memerlukan FFmpeg dan UDP keluar.
+- /play judul memutar unggahan, rekaman pustaka atau hasil daring CC0 yang cocok jika pemutaran diaktifkan.
 - /promo cari judul:Hades region:ID atau US. /promo atur channel:#promo kirim:webhook memakai webhook Discord dengan izin Manage Webhooks. /promo uji mengirim pesan uji. Tanpa ITAD_KEY, sumbernya [RSS IsThereAnyDeal](https://isthereanydeal.com/feeds/) yang diperiksa berkala. Lihat [cara mengaktifkannya](DEPLOY.md#promo-tanpa-api-key).
 - /dashboard untuk tautan pribadi sekali pakai. Panel Auto Role juga tersedia di sana.
 
 ## Musik online
 
-Masuk ke voice lalu jalankan `/play judul:Pagi`. Jika judul belum merujuk unggahanmu, Shoukaku meminta metadata ke node Lavalink yang dikonfigurasi meskipun `MUSIC_CATALOG_URL` kosong. Kolega mencocokkan judul dan artis hasil pertama dengan rekaman unik di pustaka berizin, lalu mencoba kata kunci asli jika perlu. Saat ada audio, bot masuk ke ruang pemanggil dan memutar atau menambahkan lagu ke antrean yang aktif. Tanpa audio yang cocok, bot menampilkan nama hasil atau alasan pencarian gagal dan tetap di luar voice. Bot tidak meneruskan audio YouTube Music ke Discord.
+Pemutaran dan pencarian YouTube Music bisa diatur terpisah di `.env` bot. Keduanya nonaktif jika belum diatur. Gunakan huruf kecil dan mulai ulang proses bot setelah mengubah pengaturan.
 
-Tanpa katalog, gunakan `/play` dengan **file** dan **judul** sekaligus, misalnya lampiran `QA-Kolega.wav` dengan judul `Tes Suara`. Setelah itu, `/play judul:Tes Suara` memanggil ulang unggahan tersebut tanpa pencarian eksternal. Jika judul tidak diisi, gunakan nama file tanpa ekstensi. Pemetaan bersifat sementara, per pengunggah dan server, hingga 30 menit atau saat tautan Discord kedaluwarsa. Bot menyimpan maksimal 256 pemetaan di memori, dan restart menghapusnya. File serta URL lampiran tidak dikirim ke Lavalink.
+| Variabel | Saat `false` | Saat `true` |
+|---|---|---|
+| `MUSIC_PLAYBACK_ENABLED` | Pemutar, kontrol dan pemulihan 24/7 berhenti. Antrean tersimpan dipertahankan | Bot dapat bergabung ke voice dan memutar audio yang tersedia |
+| `YOUTUBE_MUSIC_ENABLED` | Pencarian YouTube Music mati, termasuk di dashboard | Aktifkan pencarian metadata, pencocokan pustaka dan tautan resmi. Audio YouTube Music tidak diteruskan ke voice |
+| `PUBLIC_MUSIC_SEARCH` | Cegah pencarian Openverse dan pencarian metadata di node publik bawaan | Izinkan pencarian publik pada fitur yang aktif |
+
+Untuk memutar audio daring tanpa unggahan, gunakan `MUSIC_PLAYBACK_ENABLED=true`, `PUBLIC_MUSIC_SEARCH=true` dan `YOUTUBE_MUSIC_ENABLED=false`. Masuk voice lalu coba `/play judul:Mozart piano`. Kolega mengutamakan unggahan dan pustaka yang cocok. Jika belum ada kecocokan, kueri dikirim ke [Openverse](https://api.openverse.org/v1/) dan hasil pertama yang memenuhi syarat dimasukkan ke antrean. Bot memeriksa label CC0 1.0, sumber Wikimedia Commons, domain berkas, format dan durasi 30 detik hingga satu jam. Data lisensi mengikuti indeks penyedia. Tidak semua judul tersedia. Hasil pencarian disimpan di memori lima menit. Rekaman CC0 tidak memerlukan katalog pribadi. Favorit dan pemulihan antrean setelah restart hanya menyimpan ID pustaka server.
+
+Jika node tersambung, Shoukaku memakai sumber HTTP Lavalink untuk berkas CC0. Jika node offline saat sesi baru dimulai, bot menggunakan FFmpeg. Untuk tes, periksa nama mesin dan sumber di panel. Periksa bunyi di voice secara terpisah.
+
+Untuk memakai unggahan, gunakan `/play` dengan **file** dan **judul** sekaligus, misalnya lampiran `QA-Kolega.wav` dengan judul `Tes Suara`. Setelah itu, `/play judul:Tes Suara` memanggil ulang unggahan tersebut tanpa pencarian eksternal. Jika judul tidak diisi, gunakan nama file tanpa ekstensi. Pemetaan bersifat sementara, per pengunggah dan server, hingga 30 menit atau saat tautan Discord kedaluwarsa. Bot menyimpan maksimal 256 pemetaan di memori, dan restart menghapusnya. File serta URL lampiran tidak dikirim ke Lavalink.
 
 Gunakan `/play koleksi` untuk pencarian internal dengan autocomplete. Form **Pustaka server** di dashboard juga tetap mencari secara internal.
 
-/search judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
+Jika YOUTUBE_MUSIC_ENABLED=true, /search judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
 
 Tanpa LAVALINK_URL, hanya /search dan pencarian tautan dashboard yang dapat memakai API HTTPS publik TriniumHost. Teks pencarian itu dikirim kepada operator luar tanpa token Discord. PUBLIC_MUSIC_SEARCH=false mematikan opsi ini. Bila LAVALINK_URL disetel, pencarian hanya memakai node pilihan tersebut. Konfigurasi VPS audio HTTP bawaan tidak menyertakan sumber pencarian YouTube Music.
 
@@ -54,7 +64,7 @@ Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dih
 
 - Pilih protokol sesuai origin. LAVALINK_SECURE=true (default) memakai HTTPS/WSS. LAVALINK_SECURE=false memerlukan URL http://host:2333 dan memakai HTTP/WS. Koneksi tanpa TLS mengirim sandi dan data sesi voice tanpa enkripsi. Gunakan jaringan privat atau reverse proxy TLS untuk koneksi antarhost. Tidak ada penurunan otomatis dari HTTPS ke HTTP.
 - Saat startup, variabel panel host didahulukan, lalu .env lokal dan terakhir lavalink.env dari repo produksi. Hindari nilai kosong di panel atau .env jika ingin menggunakan nilai produksi. Simpan DISCORD_TOKEN, BRIDGE_SECRET dan ITAD_KEY di panel host atau .env lokal saja. Jangan bagikan lavalink.env atau riwayat repo kepada pihak lain. Jika akses berubah, rotasi sandi Lavalink.
-- Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik saat konfigurasi node kosong. Node privat harus mendukung pencarian YouTube Music agar hasil metadata muncul.
+- Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik, termasuk Openverse. Node privat harus mendukung pencarian YouTube Music agar hasil metadata muncul.
 - Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di VPS. FFmpeg di VPS membaca unggahan Discord atau pustaka terhubung.
 - Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari VPS, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di VPS jika menerima penggunaan operator pihak ketiga.
 
@@ -76,7 +86,7 @@ Isi MUSIC_CATALOG_URL di VPS dengan URL HTTPS katalog JSON yang Anda kelola, mis
 ]
 ```
 
-Contoh ini hanya menunjukkan format. Sediakan berkas audio langsung pada origin HTTPS yang sama, tanpa redirect. Durasi dalam detik. ID unik dan stabil terdiri dari huruf ASCII, angka, tanda hubung atau garis bawah, maksimal 64 karakter. Katalog maksimal 5000 lagu dan 4 MB, diperbarui tiap 5 menit. Jika pembaruan gagal, bot mempertahankan salinan di memori. Tanpa pustaka ini, pemutaran voice terbatas pada unggahan.
+Contoh ini hanya menunjukkan format. Sediakan berkas audio langsung pada origin HTTPS yang sama, tanpa redirect. Durasi dalam detik. ID unik dan stabil terdiri dari huruf ASCII, angka, tanda hubung atau garis bawah, maksimal 64 karakter. Katalog maksimal 5000 lagu dan 4 MB, diperbarui tiap 5 menit. Jika pembaruan gagal, bot mempertahankan salinan di memori. Pustaka bersifat opsional.
 
 - /play koleksi:pagi atau pilih saran. Kata kunci bisa menggabungkan judul, artis dan album. Tanpa pilihan spesifik, hasil pertama diputar. Tombol /play dan /nowplaying mengontrol lagu aktif di channel bot.
 - /favorit menambah atau melepas lagu aktif. /playlist aksi:tambah nama:Kerja menyimpan lagu aktif. Gunakan daftar, lihat, putar, atau hapus dengan nomor lagu. Nama bawaan favorit. Maksimal 20 playlist per anggota per server, 50 lagu per playlist.

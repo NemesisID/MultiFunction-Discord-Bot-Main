@@ -22,6 +22,7 @@ export function playerPanel(a,message,banner=true){
  }
 }
 export function searchPanel(i,{hits:tracks,notice,url}){
+ if(!tracks.length&&!url)return {content:notice,components:[]}
  const query=i.options.getString('judul')
  if(!tracks.length)return {content:notice,components:[row({type:2,style:5,label:'Cari di YouTube Music',url})]}
  for(const [k,v] of searches)if(v.until<Date.now())searches.delete(k)

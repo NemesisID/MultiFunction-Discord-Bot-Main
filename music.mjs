@@ -5,10 +5,13 @@ import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {nextTrack} from './core.mjs'
 import * as lava from './lavalink.mjs'
+import {playbackEnabled,youtubeEnabled,publicSearchEnabled} from './audio-config.mjs'
+import {findCommons} from './commons.mjs'
 import {lookup,resolve,vote,library,hasLibrary,matchRecording} from './catalog.mjs'
 const effects={bass:'bass=g=6',vokal:'equalizer=f=2500:t=q:w=1:g=4',treble:'treble=g=4'}
 const sessions=new Map()
 export function startAudio(client){
+ if(!playbackEnabled()&&!youtubeEnabled())return
  lava.configure(client,()=>{
    for(const s of sessions.values())if(s.remote)close(s)
  })
@@ -17,7 +20,7 @@ export function status(id){
  const s=sessions.get(id)
  if(!s)return
  const state=s.remote?(!s.current?'idle':s.paused?'paused':s.started?'playing':'buffering'):s.player.state.status
- return {engine:s.remote?'Lavalink':'FFmpeg',autoplay:s.autoplay,seekable:!!s.current?.seekable,requested:s.current?.requested,source:s.current?.id?'Katalog':'Unggahan',elapsed:s.remote?(s.started?Math.floor((s.remote.position||0)/1000):0):Math.floor((s.player.state.resource?.playbackDuration||0)/1000),duration:s.current?.duration,channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state}
+ return {engine:s.remote?'Lavalink':'FFmpeg',autoplay:s.autoplay,seekable:!!s.current?.seekable,requested:s.current?.requested,source:s.current?.source||(s.current?.id?'Katalog':'Unggahan'),elapsed:s.remote?(s.started?Math.floor((s.remote.position||0)/1000):0):Math.floor((s.player.state.resource?.playbackDuration||0)/1000),duration:s.current?.duration,channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state}
 }
 const audio=/\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i
 // Keep signed attachment URLs in memory only, scoped to the uploader and guild.
@@ -40,11 +43,25 @@ async function fromTitle(i,title){
  const upload=uploads.get(key)
  if(upload?.until>Date.now())return upload.track
  uploads.delete(key)
+ const own=resolve(title)
+ if(own)return own
+ if(title.includes('://'))return 'Masukkan judul atau artis, tanpa URL.'
  const {hits,notice}=await lava.youtubeSearch(title,{nodeOnly:true})
  const first=hits[0]
- const track=matchRecording(first)||resolve(title)
- if(track)return track
- const message=first?'YouTube Music menemukan **'+first.name.replace(/[*_`~|<>@\[\]\\]/g,'')+'**. Audio yang cocok belum tersedia untuk voice.':notice
+ const match=matchRecording(first)
+ if(match)return match
+ if(publicSearchEnabled()){
+   try{
+     const recording=await findCommons(title)
+     if(recording)return recording
+   }catch(e){
+     console.warn('Pencarian CC0 gagal',e.name,e.message?.match(/HTTP \d+/)?.[0]||'')
+     return 'Pencarian rekaman CC0 sedang tidak tersedia. Coba lagi nanti.'
+   }
+ }
+ const message=first?'YouTube Music menemukan **'+first.name.replace(/[*_`~|<>@\[\]\\]/g,'')+'**. Audio yang cocok belum tersedia untuk voice.':
+   publicSearchEnabled()?'Tidak ada rekaman CC0 yang cocok. Coba judul atau nama komponis lain.':
+   youtubeEnabled()?notice:'Pencarian daring nonaktif dan judul tidak ditemukan di pustaka.'
  return message+'\nGunakan **/play** dengan opsi **file** dan **judul** untuk memutar unggahanmu. Judul bisa dipakai lagi hingga 30 menit.'
 }
 function close(s){
@@ -124,7 +141,7 @@ async function advance(s,skip=false,forced){
    if(s.abort!==abort||sessions.get(s.guild)!==s)return
    if(s.remote){remoteFailure(s);return}
    s.loop='mati'
-   track.text?.send('Audio tidak dapat diputar. Periksa file atau unggah ulang.').catch(()=>{})
+   track.text?.send(track.source?'Rekaman CC0 tidak dapat dibaca. Coba judul lain.':'Audio tidak dapat diputar. Periksa file atau unggah ulang.').catch(()=>{})
    if(!s.player.stop(true)){s.failures++;void advance(s,true)}
  }
 }
@@ -187,6 +204,7 @@ async function connect(g,c,db,save,queue,prior={}){
  return s
 }
 export async function restore(g,db,save){
+ if(!playbackEnabled())return
  const p=db.playback
  if(!p||sessions.has(g.id)||db.retryAt>Date.now())return
  const c=g.channels.cache.get(p.channel)
@@ -232,6 +250,7 @@ function personal(i,db,save,s,k){
  return tracks.length?tracks:'Tidak ada lagu tersedia.'
 }
 export async function music(i,db,save,k=i.commandName){
+ if(!playbackEnabled())return 'Pemutaran musik nonaktif di konfigurasi bot.'
  const g=i.guild,c=i.member.voice.channel,o=i.options
  let s=sessions.get(g.id)
  const admin=i.member.permissions.has('ManageGuild')

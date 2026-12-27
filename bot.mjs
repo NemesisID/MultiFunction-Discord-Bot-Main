@@ -1,4 +1,5 @@
 import {accent,help,reply,response} from './theme.mjs'
+import {audioFeatures,playbackEnabled,youtubeEnabled} from './audio-config.mjs'
 import {delivery,sendDeals} from './deals.mjs'
 import {Client,Events,GatewayIntentBits as Intent,escapeMarkdown} from 'discord.js'
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
@@ -110,13 +111,14 @@ function panelResult(i,result){
 client.on(Events.InteractionCreate,async i=>{
  if(!i.inCachedGuild())return
  try{
-   if(i.isAutocomplete())return await i.respond(library(i.options.getFocused()).slice(0,25))
+   if(i.isAutocomplete())return await i.respond(playbackEnabled()?library(i.options.getFocused()).slice(0,25):[])
    if(i.isStringSelectMenu()&&i.customId==='role:check'){
      await i.deferReply({flags:64})
      const result=await roleJob(i.guildId,()=>checkOwnRole(i,state(i.guildId),save))
      return await i.editReply(reply(i,'autorole',result))
    }
    if(i.isButton()&&i.customId.startsWith('find:')){
+     if(!youtubeEnabled())return await i.reply({content:'Pencarian YouTube Music nonaktif.',flags:64})
      const selected=choose(i)
      if(selected.error)return await i.reply({content:selected.error,flags:64})
      return await i.update(selected.page)
@@ -195,11 +197,11 @@ client.once(Events.ClientReady,async()=>{
  if(process.env.PUBLIC_URL&&process.env.BRIDGE_SECRET){
    const web=dashboard({client,async read(g,m,data){
      const audio=status(g.id),engine=label()
-     if(data?.audioOnly)return {audio,engine,stay:!!state(g.id).stay,effect:state(g.id).effect||'normal'}
+     if(data?.audioOnly)return {features:audioFeatures(),audio,engine,stay:!!state(g.id).stay,effect:state(g.id).effect||'normal'}
      if(typeof data?.findMusic==='string')return youtubeSearch(data.findMusic)
      const s=state(g.id),p=s.promo
      const channels=[...g.channels.cache.values()].filter(c=>[0,2,5].includes(c.type)&&c.permissionsFor(m).has('ViewChannel'))
-     return {...roleView(g,m,s),hasLibrary:hasLibrary(),guild:g.name,user:m.displayName,online:Math.floor(process.uptime()),lobby:s.lobby,configured:!!process.env.ITAD_KEY,
+     return {...roleView(g,m,s),features:audioFeatures(),hasLibrary:hasLibrary(),guild:g.name,user:m.displayName,online:Math.floor(process.uptime()),lobby:s.lobby,configured:!!process.env.ITAD_KEY,
        promo:p&&{...p,seen:undefined},audio,engine,stay:!!s.stay,effect:s.effect||"normal",current:m.voice.channelId,
        channels:channels.map(c=>({id:c.id,name:c.name,type:c.type})),
        rooms:channels.filter(c=>s.rooms[c.id]).map(c=>({id:c.id,name:c.name,owner:s.rooms[c.id].owner,limit:c.userLimit,
@@ -212,11 +214,12 @@ client.once(Events.ClientReady,async()=>{
    const {connectBot}=await import('./bridge.mjs')
    web.listen(0,'127.0.0.1',()=>connectBot(web))
  }
- if(process.env.MUSIC_CATALOG_URL){
+ if(playbackEnabled()&&process.env.MUSIC_CATALOG_URL){
    await refresh()
    setInterval(()=>void refresh(),300000)
  }
  console.log('Kolega online',client.user.tag)
+ console.log('Fitur musik',audioFeatures())
  client.user.setActivity('/bantuan')
  tick();setInterval(tick,60000)
  try{
