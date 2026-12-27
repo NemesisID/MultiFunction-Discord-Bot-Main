@@ -1,5 +1,7 @@
 # Kolega • Bot Discord untuk Altare
 
+**[Panduan deployment di Altare](DEPLOY.md)** · [Pasang dashboard VPS lebih dahulu](https://github.com/NemesisID/MultiFunction-Discord-Bot-Dashboard/blob/main/DEPLOY.md)
+
 Repository ini menjalankan musik, promo regional, ruang sementara dan reaction role. Dashboard terpisah di kolega-vps. Keduanya terhubung melalui WSS.
 
 ## Instalasi
