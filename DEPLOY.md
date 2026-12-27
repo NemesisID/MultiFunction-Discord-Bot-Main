@@ -113,7 +113,11 @@ Lagu yang disimpan lewat `/favorit` atau `/playlist` menyimpan ID YouTube Music.
 
 Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Masuk ke lobi dan buka ikon chat pada **ruang yang baru dibuat**. Uji menu pengaturan dan akses. Panel lama di channel teks terpisah bisa dihapus setelah pengujian. Pemilik atau pengelola yang masuk ke ruang bisa memperbarui panel dengan `/voice panel`.
 
-Ubah nama lewat panel, `/voice nama teks:Ruang sore`, dashboard, atau pengaturan channel Discord. Setelah semua anggota keluar, buat ruang baru lewat lobi. Kolega memakai nama terakhir yang disimpan untuk pemilik di server tersebut. Pergantian pemilik tidak menyalin nama ke akun berikutnya. Izin dan kapasitas tetap berlaku per ruang. Pertahankan `data/kolega.json` saat memperbarui bot. Untuk ruang yang sudah terhapus sebelum pembaruan, atur nama sekali lagi.
+Kolega menyimpan profil ruang per pemilik dan per server di `data/kolega.json`. Pertahankan berkas ini saat memperbarui bot. Nama, batas anggota, bitrate, region, kunci, visibilitas, daftar trust dan block diterapkan lagi saat pemilik membuat ruang lewat lobi. Jika batas bitrate server turun, ruang memakai batas yang tersedia. Profil tetap menyimpan bitrate pilihan. Pengaturan lama dari ruang yang sudah terhapus sebelum pembaruan perlu diatur sekali lagi.
+
+Uji lewat panel, dashboard atau perintah `/voice`. Atur batas dan akses lalu kosongkan ruang. Buat ruang baru melalui lobi dan periksa `/voice info`. Gunakan limit `0`, region `auto`, `unlock`, `show`, `untrust` dan `unblock` untuk membatalkan pilihan. Untuk mengubah trust atau block langsung di Discord, atur **View Channel** dan **Connect** bersama pada izin anggota. Izin role tetap mengikuti lobi. Periksa izin dengan akun anggota biasa.
+
+Ketika pemilik berganti, ruang aktif tetap memakai pengaturan yang sedang berjalan. Kolega hanya menyimpan perubahan berikutnya untuk pemilik baru. Tindakan sekali pakai seperti mengeluarkan anggota, transfer, dan menghapus ruang tidak diulang.
 
 ### Role lewat reaksi
 

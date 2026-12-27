@@ -1,5 +1,6 @@
 import {accent} from './theme.mjs'
 import {actions,successor} from './core.mjs'
+import {createRoomChannel,observe,pair,permission,profile,rememberMember,syncSettings} from './voice-profile.mjs'
 const row=(components)=>({type:1,components})
 const button=(key,label,style=2)=>({type:2,custom_id:'v:'+key,label,style})
 const userActions=['trust','untrust','block','unblock','kick','transfer']
@@ -19,7 +20,7 @@ export function roomPanel(c){
    text('**Akses anggota**'),
    menu('access','Kunci, sembunyikan, dan atur anggota…',['lock','unlock','hide','show','trust','untrust','block','unblock','kick']),
    divider(),row([button('info','Info ruang',1),button('claim','Ambil alih'),button('hapus','Hapus ruang',4)]),
-   text('-# Nama ruang tersimpan untuk pemilik di server ini. Saat pemilik keluar, Kolega memilih pengganti. Ruang dihapus saat kosong.')
+   text('-# Nama, pengaturan suara dan akses tersimpan untuk pemilik di server ini. Saat pemilik keluar, Kolega memilih pengganti. Ruang dihapus saat kosong.')
  ]}]}
 }
 async function postPanel(c,room,save){
@@ -50,12 +51,19 @@ export function rememberRoomName(s,id,name,save,explicit=false){
  s.roomNames[room.owner]=name
  save()
 }
+export function roomChanged(s,g,c,save,before){
+ const room=s.rooms[c.id]
+ if(!room)return
+ if(before?c.name!==before.name:room.lastName!==undefined)rememberRoomName(s,c.id,c.name,save)
+ if(before&&!room.observed)syncSettings(s,room,observe(before,g),save)
+ syncSettings(s,room,observe(c,g),save)
+}
 export async function reconcile(g,s,save,id){
  const room=s.rooms[id]
  if(!room)return
  const c=g.channels.cache.get(id)
  // Recover edits made while offline, before handing the room to another member.
- if(c&&room.lastName!==undefined)rememberRoomName(s,id,c.name,save)
+ if(c)roomChanged(s,g,c,save)
  const owner=c&&successor([...c.members.values()],room.owner)
  if(!owner){
    if(c)await c.delete('Ruang sementara kosong')
@@ -67,6 +75,8 @@ export async function reconcile(g,s,save,id){
 async function transfer(c,r,id,save){
  await c.permissionOverwrites.edit(id,access,{type:1})
  const old=r.owner
+ r.trusted=r.trusted.filter(x=>x!==id)
+ r.blocked=r.blocked.filter(x=>x!==id)
  r.owner=id;save()
  if(!r.trusted.includes(old))await c.permissionOverwrites.delete(old)
 }
@@ -76,11 +86,8 @@ export async function joined(member,s,save){
  const existing=Object.keys(s.rooms).find(id=>s.rooms[id].owner===member.id && g.channels.cache.has(id))
  if(existing)return member.voice.setChannel(existing)
  const name=s.roomNames?.[member.id]||('🎧 '+member.displayName).slice(0,90)
- const c=await g.channels.create({name,type:2,parent:lobby.parentId,
-   permissionOverwrites:[...lobby.permissionOverwrites.cache.values()].filter(p=>![member.id,g.client.user.id].includes(p.id)).concat([
-   {id:member.id,type:1,allow:['ViewChannel','Connect','ReadMessageHistory']},
-   {id:g.client.user.id,type:1,allow:['ViewChannel','Connect','Speak','ManageChannels','MoveMembers','ManageRoles','SendMessages','ReadMessageHistory','EmbedLinks']}])})
- s.rooms[c.id]={owner:member.id,lastName:c.name??name,trusted:[],blocked:[]};save()
+ const {channel:c,room}=await createRoomChannel(g,lobby,member.id,name,s.roomProfiles?.[member.id])
+ s.rooms[c.id]={...room,lastName:c.name??name,observed:observe(c,g)};save()
  try{
    if(member.voice.channelId!==lobby.id)return await reconcile(g,s,save,c.id)
    await member.voice.setChannel(c)
@@ -104,7 +111,7 @@ export async function voice(i,key,s,save,admin){
  }
  const c=i.member.voice.channel,r=s.rooms[c?.id]
  if(!r)return 'Masuk ke ruang sementara Kolega dahulu.'
- if(key==='info')return 'Pemilik <@'+r.owner+'> • '+c.members.size+' anggota • batas '+(c.userLimit||'bebas')+' • '+c.bitrate/1000+' kbps • '+(c.rtcRegion||'auto')+' • '+r.trusted.length+' diizinkan • '+r.blocked.length+' diblokir'
+ if(key==='info')return 'Pemilik <@'+r.owner+'> • '+c.members.size+' anggota • batas '+(c.userLimit||'bebas')+' • '+c.bitrate/1000+' kbps • '+(c.rtcRegion||'auto')+' • '+('priorConnect' in r?'terkunci':'tidak dikunci')+' • '+('priorView' in r?'tersembunyi':'tidak disembunyikan')+' • '+r.trusted.length+' diizinkan • '+r.blocked.length+' diblokir'
  if(key==='claim'){
    if(c.members.has(r.owner))return 'Pemilik masih di ruang.'
    await transfer(c,r,i.user.id,save);return 'Sekarang kamu pemilik ruang.'
@@ -133,19 +140,25 @@ export async function voice(i,key,s,save,admin){
    if(!Number.isInteger(n)||n<(key==='limit'?0:8)||n>(key==='limit'?99:384))return 'Angka di luar batas.'
    if(key==='limit')await c.setUserLimit(n)
    else await c.setBitrate(n*1000)
+   profile(s,r)[key==='limit'?'userLimit':'bitrate']=key==='limit'?n:n*1000
+   save()
  }else if(key==='region'){
    const region=value??o.getString('lokasi')
    await c.setRTCRegion(region==='auto'?null:region)
+   profile(s,r).rtcRegion=region==='auto'?null:region
+   save()
  }else if(['hide','show','lock','unlock'].includes(key)){
    const hide=['hide','show'].includes(key)
    const field=hide?'ViewChannel':'Connect'
    const prior=hide?'priorView':'priorConnect'
    const change=['hide','lock'].includes(key)
    const everyone=c.permissionOverwrites.cache.get(g.id)
-   if(change && !(prior in r))r[prior]=everyone?.allow.has(field)?true:everyone?.deny.has(field)?false:null
+   const initial=permission(everyone,field)
    if(!change && !(prior in r))return 'Pengaturan sudah kembali ke awal.'
    await c.permissionOverwrites.edit(g.roles.everyone,{[field]:change?false:r[prior]})
+   if(change&&!(prior in r))r[prior]=initial
    if(!change)delete r[prior]
+   profile(s,r)[hide?'hidden':'locked']=change
    save()
  }else if(userActions.includes(key)){
    const id=value??o.getUser('anggota').id
@@ -156,11 +169,18 @@ export async function voice(i,key,s,save,admin){
    else if(key==='kick')await m.voice.disconnect()
    else{
      if(key==='unblock'&&!r.blocked.includes(id)||key==='untrust'&&!r.trusted.includes(id))return 'Tidak ada izin tersebut.'
-     if(key==='trust'||key==='block')await c.permissionOverwrites.edit(m,key==='trust'?access:{Connect:false,ViewChannel:false})
-     else await c.permissionOverwrites.delete(id)
-     for(const list of ['trusted','blocked'])r[list]=r[list].filter(x=>x!==id)
-     if(key==='trust')r.trusted.push(id)
-     if(key==='block')r.blocked.push(id)
+     const current=c.permissionOverwrites.cache.get(id)
+     if(key==='trust'||key==='block'){
+       const initial=current&&!r.trusted.includes(id)&&!r.blocked.includes(id)?pair(current):null
+       await c.permissionOverwrites.edit(m,key==='trust'?access:{Connect:false,ViewChannel:false})
+       if(initial)(r.baseMembers??={})[id]??=initial
+     }else{
+       const original=r.baseMembers?.[id]
+       const other=current&&[...current.allow,...current.deny].some(p=>p!=='Connect'&&p!=='ViewChannel')
+       if(original||other)await c.permissionOverwrites.edit(m,original??{Connect:null,ViewChannel:null})
+       else await c.permissionOverwrites.delete(id)
+     }
+     rememberMember(s,r,id,key==='trust'?'trusted':key==='block'?'blocked':null)
      save()
      if(key==='block'&&c.members.has(id))await m.voice.disconnect()
    }
