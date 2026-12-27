@@ -1,3 +1,4 @@
+import {parseFeed,sendDeals} from './deals.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalize,fresh,successor,nextTrack,commands,offers} from './core.mjs'
@@ -45,4 +46,38 @@ test('pencarian mengambil harga per negara dan toko',async()=>{
  const result=await offers({region:'ID',store:'steam',title:'Example'},get)
  assert.equal(result[0].title,'Example')
  assert.ok(calls.some(([,p,b])=>p.country==='ID'&&String(p.shops)==='61'&&b[0]==='a'))
+})
+
+test('RSS IsThereAnyDeal tanpa kunci, filter, mata uang dan cache region',async t=>{
+ const xml='<rss><item><title>A &amp; B</title><link>https://isthereanydeal.com/game/a/info/</link><description><![CDATA[<b>Rp 12.500</b> <i>-50%</i> <a>Steam</a><br/><b>$4.99</b> <i>-30%</i> <a>GOG</a>]]></description></item></rss>'
+ assert.equal(parseFeed(xml,'US')[0].amount,4.99)
+ assert.throws(()=>parseFeed('<html/>','ID'))
+ const before=process.env.ITAD_KEY
+ delete process.env.ITAD_KEY
+ t.after(()=>{if(before!==undefined)process.env.ITAD_KEY=before})
+ const get=t.mock.method(globalThis,'fetch',async url=>{
+   assert.equal(url,'https://isthereanydeal.com/feeds/ID/IDR/deals.rss')
+   return new Response(xml)
+ })
+ const opts={region:'ID',store:'steam',title:'a & b',min:50}
+ const rows=await offers(opts)
+ assert.equal(rows[0].amount,12500)
+ assert.deepEqual(await offers({...opts,min:51}),[])
+ assert.deepEqual(await offers({...opts,store:'epic'}),[])
+ assert.equal(get.mock.callCount(),1)
+})
+test('webhook promo hanya memakai webhook buatan bot di channel tujuan',async()=>{
+ const sent=[],me={id:'bot'}
+ const hooks=[{owner:{id:'other'},token:'x',name:'Kolega Promo'}]
+ const c={fetchWebhooks:async()=>hooks,createWebhook:async({name})=>{
+   const hook={owner:me,name,token:'stub',send:async body=>sent.push(body)}
+   hooks.push(hook);return hook
+ }}
+ const g={members:{me},channels:{cache:new Map([['dest',c]])}}
+ const p={channel:'dest',delivery:'webhook'}
+ for(let n=0;n<2;n++)await sendDeals(g,p,{content:'@everyone'})
+ assert.equal(sent.length,2)
+ assert.deepEqual(sent[0].allowedMentions,{parse:[]})
+ assert.equal(hooks.length,2)
+ assert.deepEqual(Object.keys(p),['channel','delivery'])
 })

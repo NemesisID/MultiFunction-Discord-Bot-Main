@@ -1,14 +1,35 @@
+import {accent} from './theme.mjs'
 import {actions,successor} from './core.mjs'
 const row=(components)=>({type:1,components})
 const button=(key,label,style=2)=>({type:2,custom_id:'v:'+key,label,style})
 const userActions=['trust','untrust','block','unblock','kick','transfer']
 const prompts=['nama','limit','bitrate']
 const access={ViewChannel:true,Connect:true}
-const panel={
- embeds:[{color:0x13ae89,title:'Kolega  •  Ruang suara',description:'Masuk ke lobi untuk membuat ruang. Tombol mengatur ruang yang sedang kamu tempati.\n\n**Akses**\nKunci untuk membatasi anggota baru. Izinkan teman agar tetap bisa masuk saat ruang tersembunyi.\n\n**Pemilik**\nPilih Alihkan sebelum keluar atau biarkan Kolega memilih pengganti. Ruang kosong otomatis dihapus.'}],
- components:[['nama','limit','bitrate','region','info'],['lock','unlock','hide','show'],userActions.slice(0,5),['transfer','claim','hapus']].map(group=>row(group.map(k=>button(k,actions[k],k==='hapus'?4:k==='info'?1:2))))}
+const text=content=>({type:10,content})
+const divider=()=>({type:14,spacing:1,divider:true})
+export function roomPanel(c){
+ const avatar=c.guild?.client?.user?.displayAvatarURL?.({size:128})
+ const intro=text('## Ruang suaramu\nAtur ruang <#'+c.id+'> langsung dari sini. Pemilik bisa mengubah akses dan memindahkan kepemilikan.')
+ const menu=(name,label,keys)=>row([{type:3,custom_id:'v:'+name,placeholder:label,options:keys.map(value=>({value,label:actions[value]}))}])
+ return {flags:32768,allowedMentions:{parse:[]},components:[{type:17,accent_color:accent,components:[
+   text('-# KOLEGA    /    VOICE'),
+   avatar?{type:9,components:[intro],accessory:{type:11,media:{url:avatar}}}:intro,
+   divider(),text('**Pengaturan ruang**'),
+   menu('settings','Nama, kapasitas, kualitas suara…',['nama','limit','bitrate','region','transfer']),
+   text('**Akses anggota**'),
+   menu('access','Kunci, sembunyikan, dan atur anggota…',['lock','unlock','hide','show','trust','untrust','block','unblock','kick']),
+   divider(),row([button('info','Info ruang',1),button('claim','Ambil alih'),button('hapus','Hapus ruang',4)]),
+   text('-# Kolega memilih pemilik baru saat kamu keluar. Ruang dihapus saat kosong.')
+ ]}]}
+}
+async function postPanel(c,room,save){
+ const msg=await c.send(roomPanel(c))
+ room.panel=msg.id
+ save()
+}
+export const panelMenu=i=>['v:settings','v:access'].includes(i.customId)
 export async function prompt(i,key){
- if(!i.isButton())return false
+ if(!i.isButton()&&!panelMenu(i))return false
  if(prompts.includes(key)){
    const label={nama:'Nama ruang',limit:'Jumlah anggota (0–99)',bitrate:'Kbps (8–384)'}[key]
    await i.showModal({title:actions[key],custom_id:'v:'+key,components:[row([{type:4,custom_id:'value',style:1,label,required:true,max_length:key==='nama'?80:3}])]})
@@ -46,13 +67,18 @@ export async function joined(member,s,save){
  if(existing)return member.voice.setChannel(existing)
  const c=await g.channels.create({name:('🎧 '+member.displayName).slice(0,90),type:2,parent:lobby.parentId,
    permissionOverwrites:[...lobby.permissionOverwrites.cache.values()].filter(p=>![member.id,g.client.user.id].includes(p.id)).concat([
-   {id:member.id,type:1,allow:['ViewChannel','Connect']},
-   {id:g.client.user.id,type:1,allow:['ViewChannel','Connect','Speak','ManageChannels','MoveMembers','ManageRoles']}])})
+   {id:member.id,type:1,allow:['ViewChannel','Connect','ReadMessageHistory']},
+   {id:g.client.user.id,type:1,allow:['ViewChannel','Connect','Speak','ManageChannels','MoveMembers','ManageRoles','SendMessages','ReadMessageHistory','EmbedLinks']}])})
  s.rooms[c.id]={owner:member.id,trusted:[],blocked:[]};save()
  try{
-   if(member.voice.channelId===lobby.id)await member.voice.setChannel(c)
-   else await reconcile(g,s,save,c.id)
+   if(member.voice.channelId!==lobby.id)return await reconcile(g,s,save,c.id)
+   await member.voice.setChannel(c)
  }catch(e){await reconcile(g,s,save,c.id);throw e}
+ try{await postPanel(c,s.rooms[c.id],save)}
+ catch(e){
+   console.warn('Panel voice gagal',c.id,e.code||e.name)
+   await member.send('Panel ruang gagal dikirim. Periksa izin kirim pesan di voice, lalu gunakan /voice panel.').catch(()=>{})
+ }
 }
 export async function voice(i,key,s,save,admin){
  const g=i.guild,o=i.options
@@ -61,8 +87,9 @@ export async function voice(i,key,s,save,admin){
    if(key==='nonaktif'){delete s.lobby;save();return 'Pembuatan ruang dihentikan.'}
    const l=o.getChannel('lobi')
    if(!l.parentId || s.rooms[l.id])return 'Pilih lobi permanen dalam kategori.'
-   await o.getChannel('panel').send({...panel,content:'Lobi Kolega · <#'+l.id+'>'})
-   s.lobby=l.id;save();return 'Panel aktif. Masuk ke <#'+l.id+'>.'
+   const missing=l.permissionsFor(g.members.me)?.missing(['ViewChannel','Connect','ManageChannels','MoveMembers','ManageRoles','SendMessages','ReadMessageHistory','EmbedLinks'])
+   if(!missing||missing.length)return 'Cek izin Kolega di lobi dan kategorinya. '+(missing||[]).join(', ')
+   s.lobby=l.id;save();return 'Lobi aktif di <#'+l.id+'>. Panel akan dikirim ke chat setiap ruang baru.'
  }
  const c=i.member.voice.channel,r=s.rooms[c?.id]
  if(!r)return 'Masuk ke ruang sementara Kolega dahulu.'
@@ -72,7 +99,18 @@ export async function voice(i,key,s,save,admin){
    await transfer(c,r,i.user.id,save);return 'Sekarang kamu pemilik ruang.'
  }
  if(r.owner!==i.user.id&&!admin)return 'Hanya pemilik ruang atau pengelola server.'
- const value=i.isModalSubmit()?i.fields.getTextInputValue('value').trim():i.values?.[0]
+ const value=i.isModalSubmit()?i.fields.getTextInputValue('value').trim():panelMenu(i)?undefined:i.values?.[0]
+ if(key==='panel'){
+   if(r.panel){
+     try{
+       const old=await c.messages.fetch(r.panel)
+       await old.edit(roomPanel(c))
+       return 'Panel diperbarui di <#'+c.id+'>.'
+     }catch(e){if(e.code!==10008)throw e}
+   }
+   await postPanel(c,r,save)
+   return 'Panel dikirim ke <#'+c.id+'>.'
+ }
  if(key==='nama'){
    const name=value??o?.getString('teks')?.trim()
    if(!name)return 'Nama tidak boleh kosong.'

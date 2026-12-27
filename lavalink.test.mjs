@@ -7,7 +7,7 @@ import {searchPanel,choose,playerPanel} from './panel.mjs'
 import {configure,allowed,youtubeSearch,nodeConfig} from './lavalink.mjs'
 import {music,status,startAudio} from './music.mjs'
 
-test('Judul mencari metadata di Lavalink tanpa sumber lokal atau pemutaran',async t=>{
+test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async t=>{
  assert.equal(library().length,0)
  const data=Array.from({length:30},(_,i)=>({encoded:'never return',info:{identifier:String(i).padStart(11,'0'),title:'Judul '+i,author:'Piano',uri:'https://invalid.example/'}}))
  const request=t.mock.method(globalThis,'fetch',async url=>{
@@ -15,11 +15,23 @@ test('Judul mencari metadata di Lavalink tanpa sumber lokal atau pemutaran',asyn
    return Response.json({loadType:'search',data:[{info:{identifier:'bad'}},...data,data[0]]})
  })
  const i={guildId:'g',guild:{id:'g'},user:{id:'a'},member:{voice:{}},options:{getString:n=>n==='judul'?'piano':null,getAttachment:()=>null}}
- const result=await music(i,{},()=>{},'play')
+ const result=await youtubeSearch('piano')
  assert.equal(request.mock.callCount(),1)
  assert.equal(result.hits.length,25)
  assert.deepEqual(Object.keys(result.hits[0]),['name','artist','url'])
  assert.equal(status('g'),undefined)
+ i.member.permissions={has:()=>true}
+ assert.match(await music(i,{},()=>{},'play'),/Masuk ke voice/)
+ i.member.voice.channel={type:2,id:'v'}
+ assert.match(await music(i,{},()=>{},'play'),/pustaka audio/)
+ assert.equal(request.mock.callCount(),1)
+ i.guild.members={me:{id:'bot'}}
+ i.member.voice.channel.permissionsFor=()=>({has:()=>false})
+ i.options.getAttachment=()=>({name:'test.wav',url:'https://cdn.discordapp.com/test.wav',size:1024})
+ const fileOnly={...i,options:{...i.options,getString:()=>null}}
+ assert.match(await music(fileOnly,{},()=>{},'play'),/Connect dan Speak/)
+ assert.equal(status('g'),undefined)
+ assert.equal(request.mock.callCount(),1)
  const view=searchPanel(i,result)
  assert.equal(view.components[0].components[0].url,'https://music.youtube.com/watch?v=00000000000')
  const artists=choose({...i,customId:view.components[1].components[1].custom_id}).page
@@ -89,7 +101,7 @@ test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>
    return r
  }
  await run('efek',{mode:'bass'})
- await run('play',{koleksi:'Midnight Cruiser'})
+ await run('play',{judul:'Midnight Cruiser'})
  assert.equal(status('g').engine,'Lavalink')
  assert.equal(status('g').state,'playing')
  assert.ok(events[0].filters.equalizer.length)

@@ -37,3 +37,40 @@ test('emoji Discord dan variasi Unicode',()=>{
  assert.equal(emojiKey('❤️'),emojiKey('❤'))
  assert.equal(emojiKey('<a:game:123456789012345678>'),'123456789012345678')
 })
+
+test('sinkron sesudah restart memulihkan role tanpa mencabut role manual',async()=>{
+ const f=fixture()
+ await f.setup()
+ const c=f.i.options.getChannel()
+ const msg=await c.messages.fetch()
+ msg.author={id:'bot'}
+ const users=new Map([['bot',{id:'bot',bot:true}],['user',{id:'user'}]])
+ const reaction={me:true,emoji:f.event.emoji,users:{fetch:async()=>users}}
+ msg.reactions={cache:[reaction]}
+ const sync=()=>configure(f.i,'sinkron',f.s,()=>{})
+ delete f.s.rules[0].granted
+ await sync();await sync()
+ assert.deepEqual(f.calls,['+'])
+ reaction.users.fetch=async()=>{throw Error('Discord unavailable')}
+ await assert.rejects(sync(),/unavailable/)
+ assert.deepEqual(f.calls,['+'])
+ users.delete('user')
+ reaction.users.fetch=async()=>users
+ await sync()
+ assert.deepEqual(f.calls,['+','-'])
+ f.roles.add('r');users.set('user',{id:'user'})
+ await sync();users.delete('user');await sync()
+ assert.deepEqual(f.calls,['+','-'])
+ f.role.editable=false
+ assert.match(await sync(),/atas/)
+ f.i.guild.members.me.permissions={has:()=>false}
+ assert.match(await sync(),/Manage Roles/)
+})
+test('emoji kustom cocok dari ID mentah setelah pesan tidak di cache',async()=>{
+ const f=fixture()
+ await f.setup()
+ f.s.rules[0].emoji='<:game:123456789012345678>'
+ f.event.emoji={id:'123456789012345678',name:'renamed'}
+ await f.run(true);await f.run(false)
+ assert.deepEqual(f.calls,['+','-'])
+})

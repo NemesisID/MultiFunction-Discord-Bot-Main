@@ -9,7 +9,7 @@ Repository ini menjalankan musik, promo regional, ruang sementara dan reaction r
 1. Gunakan aplikasi khusus di https://discord.com/developers/applications dan Guild Install dengan scope bot serta applications.commands. Pendaftaran ulang menggantikan perintah aplikasi pada cakupan yang dipilih.
 2. Berikan View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, Manage Roles, Manage Channels, Connect, Speak dan Move Members. Tempatkan role Kolega di atas role komunitas yang boleh dipilih. Tidak perlu Administrator atau Message Content.
 3. Gunakan template Node.js 24.17+ di Altare. Hubungkan repo ini atau unggah isinya dengan index.js dan package.json di root. Pasang dependensi via npm ci --include=optional. Gunakan index.js sebagai main file atau npm start. Tes lokal dengan npm test.
-4. Masukkan pengaturan privat sesuai .env.example di panel atau file .env. DISCORD_TOKEN dari menu Bot, ITAD_KEY dari https://isthereanydeal.com/apps/ dan GUILD_ID dari Copy Server ID untuk uji satu server. Kosongkan GUILD_ID untuk global.
+4. Masukkan pengaturan privat sesuai .env.example di panel atau file .env. DISCORD_TOKEN dari menu Bot, ITAD_KEY kosong untuk RSS resmi dan GUILD_ID dari Copy Server ID untuk uji satu server. Kosongkan GUILD_ID untuk global.
 5. Untuk /dashboard, gunakan PUBLIC_URL HTTPS dan BRIDGE_SECRET 64 karakter hex yang sama dengan VPS. Tanpa kedua nilai itu, slash command lain tetap berfungsi. Lihat log Kolega online, Slash command terdaftar dan Terhubung ke dashboard VPS.
 6. Cadangkan data/kolega.json sebelum update. Simpan di penyimpanan persisten. Jangan commit folder data, musik atau file .env. Jalankan satu instance bot saja.
 
@@ -20,35 +20,36 @@ Pengelola perlu Manage Server dan Manage Roles. Pilih role publik biasa yang tid
     /autorole tambah channel:#pilih-role emoji:🎮 role:@Gamer
     /autorole tambah channel:#pilih-role emoji:🎵 role:@Musik
     /autorole daftar
+    /autorole sinkron channel:#pilih-role
     /autorole hapus channel:#pilih-role emoji:🎮
 
 Kolega menerbitkan satu panel per channel dengan maksimal 20 pilihan. Satu role hanya boleh muncul sekali di server. Emoji Unicode dan emoji dari server sendiri didukung. Format teks emoji kustom misalnya <:game:123456789012345678>. Gunakan ID asli.
 
 Reaksi biasa menambahkan role. Melepas reaksi mencabut role yang dicatat sebagai pemberian bot. Role yang sudah ada sebelum reaksi dipertahankan. Jika admin mencabut lalu memberikan kembali role yang sama, bot tidak bisa membedakan asal pemberian ulang. Gunakan role khusus untuk panel.
 
-Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah diterima. Reaksi saat bot offline, super reaction dan penghapusan reaksi massal tidak disinkronkan. Setelah gangguan koneksi, minta pengguna melepas dan memasang ulang reaksinya. Tes dengan akun anggota biasa.
+Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah diterima. Gunakan /autorole sinkron setelah gangguan atau penghapusan reaksi massal. Perintah ini membaca reaksi biasa, mengabaikan Super Reaction dan memulihkan emoji panel. Uji dengan akun anggota biasa.
 
 ## Fitur lain
 
-- /voice setup lobi:Lobi panel:#kontrol dengan lobi voice permanen dalam kategori.
-- /play judul mencari tautan YouTube Music melalui Lavalink. /play file menerima unggahan sementara. Butuh FFmpeg serta UDP keluar.
-- /promo cari judul:Hades region:ID atau US. /promo atur untuk satu aturan notifikasi per server.
+- /voice setup lobi:Lobi dengan lobi voice permanen dalam kategori. Panel muncul di chat ruang yang dibuat. Gunakan /voice panel untuk memulihkannya.
+- /play judul mencari dan memutar audio pustaka berizin di voice pengirim. /play file menerima unggahan sementara. Butuh FFmpeg serta UDP keluar.
+- /promo cari judul:Hades region:ID atau US. /promo atur channel:#promo kirim:webhook memakai webhook Discord dengan izin Manage Webhooks. /promo uji mengirim pesan uji. Tanpa ITAD_KEY, sumbernya [RSS IsThereAnyDeal](https://isthereanydeal.com/feeds/) yang diperiksa berkala. Lihat [cara mengaktifkannya](DEPLOY.md#promo-tanpa-api-key).
 - /dashboard untuk tautan pribadi sekali pakai. Panel Auto Role juga tersedia di sana.
 
 ## Musik online
 
-/search judul:piano dan /play judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
+/search judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
 
 Tanpa LAVALINK_URL, pencarian memakai API HTTPS publik TriniumHost. Teks yang diketik dikirim kepada operator luar tanpa token Discord. PUBLIC_MUSIC_SEARCH=false mematikan opsi ini. Bila LAVALINK_URL disetel, pencarian hanya memakai node pilihan tersebut. Konfigurasi VPS audio HTTP bawaan tidak menyertakan sumber pencarian YouTube Music. Untuk memakai pencarian publik sambil menjalankan voice di Altare, kosongkan LAVALINK_URL.
 
-Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dihubungkan. Berikan Attach Files dan Embed Links untuk banner dan panel. /nowplaying menampilkan status pemutar voice. Entri lama dari indeks bawaan sudah tidak tersedia. Tidak perlu memperbarui daftar lagu untuk pencarian YouTube Music.
+Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dihubungkan. Berikan Embed Links untuk panel dan Attach Files untuk banner. /nowplaying menampilkan status pemutar voice. Entri lama dari indeks bawaan sudah tidak tersedia. Tidak perlu memperbarui daftar lagu untuk pencarian YouTube Music.
 
 ### Pilihan mesin audio
 
 - Pilih protokol sesuai origin. LAVALINK_SECURE=true (default) memakai HTTPS/WSS. LAVALINK_SECURE=false memerlukan URL http://host:2333 dan memakai HTTP/WS. Koneksi tanpa TLS mengirim sandi dan data sesi voice tanpa enkripsi. Gunakan jaringan privat atau reverse proxy TLS untuk koneksi antarhost. Tidak ada penurunan otomatis dari HTTPS ke HTTP.
 - Saat startup, variabel panel host didahulukan, lalu .env lokal dan terakhir lavalink.env dari repo produksi. Hindari nilai kosong di panel atau .env jika ingin menggunakan nilai produksi. Simpan DISCORD_TOKEN, BRIDGE_SECRET dan ITAD_KEY di panel host atau .env lokal saja. Jangan bagikan lavalink.env atau riwayat repo kepada pihak lain. Jika akses berubah, rotasi sandi Lavalink.
 - Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik saat konfigurasi node kosong. Node privat harus mendukung pencarian YouTube Music agar hasil metadata muncul.
-- Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di Altare. Pemutaran lokal tetap mengambil lagu dari internet. Server VPS tidak menjalankan proses audio.
+- Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di Altare. FFmpeg di Altare membaca unggahan Discord atau pustaka terhubung.
 - Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari Altare, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di Altare jika menerima penggunaan operator pihak ketiga.
 
     LAVALINK_URL=https://lavalink-v4.triniumhost.com

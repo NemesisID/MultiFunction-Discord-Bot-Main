@@ -5,7 +5,7 @@ import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {nextTrack} from './core.mjs'
 import * as lava from './lavalink.mjs'
-import {lookup,resolve,vote,library} from './catalog.mjs'
+import {lookup,resolve,vote,library,hasLibrary} from './catalog.mjs'
 const effects={bass:'bass=g=6',vokal:'equalizer=f=2500:t=q:w=1:g=4',treble:'treble=g=4'}
 const sessions=new Map()
 export function startAudio(client){
@@ -80,9 +80,13 @@ async function advance(s,skip=false,forced){
    if(!response.ok){await response.body?.cancel();throw Error('Audio tidak tersedia')}
    const input=Readable.fromWeb(response.body)
    if(abort.signal.aborted){input.destroy();return}
-   const binary=existsSync('node_modules/ffmpeg-static/ffmpeg')?'./node_modules/ffmpeg-static/ffmpeg':'ffmpeg'
+   const local='node_modules/ffmpeg-static/ffmpeg'+(process.platform==='win32'?'.exe':'')
+   const binary=process.env.FFMPEG_PATH||(existsSync(local)?'./'+local:'ffmpeg')
    const p=s.proc=spawn(binary,['-nostdin','-v','error','-protocol_whitelist','pipe','-i','pipe:0','-vn',...(effects[s.db.effect]?['-af',effects[s.db.effect]]:[]),'-ac','2','-ar','48000','-f','s16le','pipe:1'],{stdio:['pipe','pipe','ignore']})
-   p.on('error',()=>p.stdout.destroy())
+   p.on('error',err=>{
+     if(!abort.signal.aborted)track.text?.send('FFmpeg tidak bisa dijalankan ('+(err.code||'error')+'). Periksa instalasi di Altare.').catch(()=>{})
+     p.stdout.destroy()
+   })
    pipeline(input,p.stdin,{signal:abort.signal}).catch(()=>p.kill())
    const resource=createAudioResource(p.stdout,{inputType:StreamType.Raw,inlineVolume:true})
    resource.volume.setVolume(s.volume)
@@ -117,7 +121,7 @@ async function connect(g,c,db,save,queue,prior={}){
  const base={channel:c.id,guild:g.id,queue,loop:prior.loop??'mati',volume:prior.volume??0.6,db,save,votes:new Set(),history:[],sequence:0,failures:0,autoplay:false}
  if(lava.online()&&queue.every(lava.allowed)){
    let remote
-   try{remote=await lava.join(g,c)}catch{return}
+   try{remote=await lava.join(g,c)}catch(err){console.warn('Voice Lavalink gagal',g.id,c.id,err.code||err.name);return}
    const s={...base,remote}
    sessions.set(g.id,s)
    lava.bindRemote(s,failed=>{
@@ -128,20 +132,29 @@ async function connect(g,c,db,save,queue,prior={}){
    void advance(s)
    return s
  }
- const conn=joinVoiceChannel({guildId:g.id,channelId:c.id,adapterCreator:g.voiceAdapterCreator,selfDeaf:true})
+ let conn
+ try{conn=joinVoiceChannel({guildId:g.id,channelId:c.id,adapterCreator:g.voiceAdapterCreator,selfDeaf:true})}
+ catch(err){console.warn('Voice join',err.code||err.name);return}
  const player=createAudioPlayer()
  const s={...base,conn,player}
  sessions.set(g.id,s)
- conn.on('error',()=>close(s))
+ conn.on('error',err=>{console.warn('Voice Altare gagal',g.id,c.id,err.code||err.name);close(s)})
  conn.on(Status.Disconnected,()=>close(s))
  player.on(Audio.Idle,old=>{
    if(s.manual)return
-   if(old.status===Audio.Buffering||s.skip)s.failures++
+   if(old.status===Audio.Buffering||s.skip){
+     s.failures++
+     s.loop='mati'
+     s.current?.text?.send('Gagal membaca audio. Periksa format file dan instalasi FFmpeg di Altare.').catch(()=>{})
+   }
    void advance(s,s.skip||old.status===Audio.Buffering)
  })
  player.on('error',()=>{s.loop='mati';s.skip=true})
  conn.subscribe(player)
- try{await entersState(conn,Status.Ready,20000)}catch{close(s);return}
+ try{await entersState(conn,Status.Ready,20000)}catch{
+   console.warn('Voice Altare belum siap',g.id,c.id,conn.state.status)
+   close(s);return
+ }
  if(sessions.get(g.id)!==s)return
  void advance(s)
  return s
@@ -193,10 +206,6 @@ function personal(i,db,save,s,k){
 }
 export async function music(i,db,save,k=i.commandName){
  const g=i.guild,c=i.member.voice.channel,o=i.options
- if(k==='play'&&o.getString('judul')){
-   if(o.getAttachment('file')||o.getString('koleksi'))return 'Pilih satu opsi saja.'
-   return lava.youtubeSearch(o.getString('judul'))
- }
  let s=sessions.get(g.id)
  const admin=i.member.permissions.has('ManageGuild')
  const dj=admin||!!db.dj&&i.member.roles.cache.has(db.dj)
@@ -207,7 +216,8 @@ export async function music(i,db,save,k=i.commandName){
    db.dj=role?.id;save();return role?'DJ • '+role.name:'Pembatasan DJ mati.'
  }
  if(k==='playlist'&&['lihat','hapus','daftar'].includes(o.getString('aksi')))return personal(i,db,save,s,k)
- if(!c||c.type!==2||s&&c.id!==s.channel)return 'Masuk ke voice channel yang sama dengan Kolega.'
+ if(!c||c.type!==2)return 'Masuk ke voice channel biasa dahulu.'
+ if(s&&c.id!==s.channel)return 'Kolega sedang aktif di <#'+s.channel+'>. Masuk ke ruang itu untuk mengontrol pemutar.'
  if(k==='stay'){
    if(!admin)return 'Butuh izin Kelola Server.'
    const on=o.getString('mode')==='aktif'
@@ -229,13 +239,15 @@ export async function music(i,db,save,k=i.commandName){
      batch=personal(i,db,save,s,k)
      if(typeof batch==='string')return batch
    }else{
-     const file=o.getAttachment('file'),name=o.getString('koleksi')
-     if(!!file===!!name)return 'Pilih judul, file, atau koleksi.'
+     const file=o.getAttachment('file'),title=o.getString('judul'),collection=o.getString('koleksi')
+     if([file,title,collection].filter(Boolean).length!==1)return 'Pilih satu opsi saja, judul, file, atau koleksi.'
+     const name=title||collection
      if(file&&(!audio.test(file.name)||file.size>50*1024*1024||new URL(file.url).origin!=='https://cdn.discordapp.com'))return 'Pilih file audio Discord hingga 50 MB.'
      const track=file?{name:file.name,url:file.url}:resolve(name)
-     if(!track)return 'Tidak ditemukan. Periksa katalog online atau coba judul lain.'
+     if(!track)return hasLibrary()?'Judul tidak ditemukan di pustaka audio. Coba saran judul atau /play file.':'Belum ada pustaka audio terhubung. Gunakan /play file untuk memutar unggahan di voice.'
      batch=[track]
    }
+   if(g.members?.me&&!c.permissionsFor(g.members.me)?.has(['ViewChannel','Connect','Speak']))return 'Kolega perlu View Channel, Connect dan Speak di ruang ini.'
    if((s?.queue.length||0)+batch.length>50)return 'Antrean penuh.'
    if(s?.remote&&!batch.every(lava.allowed))return 'Sumber privat harus diputar di Altare. Hentikan sesi Lavalink dahulu.'
    const queue=batch.map(t=>({...t,text:i.channel,requested:i.member.displayName||i.user.username}))

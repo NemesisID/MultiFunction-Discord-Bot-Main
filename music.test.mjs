@@ -46,7 +46,7 @@ test('pencarian, pemutar, playlist pribadi, DJ, 24/7 dan pemulihan',async t=>{
  const g={id:'guild',channels:{cache:new Map([[c.id,c]])}}
  const member={voice:{channel:c},permissions:{has:()=>true},roles:{cache:new Map()}}
  const run=(k,opts={},id='u')=>music({member,guild:g,user:{id},options:{getString:n=>opts[n],getAttachment:()=>null,getRole:n=>opts[n]}},db,save,k)
- await run('play',{koleksi:'pagi'})
+ await run('play',{judul:'pagi'})
  await run('favorit')
  assert.match(await run('playlist',{aksi:'lihat'}),/Pagi/)
  assert.match(await run('playlist',{aksi:'lihat'},'v'),/tidak ditemukan/)

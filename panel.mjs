@@ -1,19 +1,22 @@
+import {accent} from './theme.mjs'
 import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 const searches=new Map()
 const button=(id,label,style=2,disabled=false)=>({type:2,custom_id:id,label,style,disabled})
 const row=(...components)=>({type:1,components})
 const clean=s=>String(s).replace(/[*_`~|<>@\[\]\\]/g,'').slice(0,100)
-export function playerPanel(a,message){
+const clock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
+export function playerPanel(a,message,banner=true){
+ const state={idle:'Menyiapkan',buffering:'Memuat',paused:'Dijeda',autopaused:'Dijeda',playing:'Diputar'}[a.state]||'Pemutar'
  const progress=a.duration?Math.min(16,Math.floor(a.elapsed/a.duration*16)):0
  return {
    content:message,
-   files:[{attachment:fileURLToPath(new URL('kolega.png',import.meta.url)),name:'kolega.png'}],
-   embeds:[{color:0xc0ed42,author:{name:'KOLEGA   /   '+a.engine.toUpperCase()+'   /   '+a.source},
+   files:banner?[{attachment:fileURLToPath(new URL('kolega.png',import.meta.url)),name:'kolega.png'}]:[],
+   embeds:[{color:accent,author:{name:'KOLEGA   /   '+a.engine.toUpperCase()+'   /   '+a.source},
      title:clean(a.playing||'Antrean kosong'),
-     description:'`'+'█'.repeat(progress)+'░'.repeat(16-progress)+'`  '+a.elapsed+' s'+(a.duration?' / '+a.duration+' s':'')+
+     description:'**'+state+'**  ·  <#'+a.channel+'>\n`'+'█'.repeat(progress)+'░'.repeat(16-progress)+'`  '+clock(a.elapsed)+(a.duration?' / '+clock(a.duration):'')+
        '\n'+a.volume+'%  ·  '+a.queue.length+' antrean  ·  loop '+a.loop+(a.requested?'\nPilihan '+clean(a.requested):''),
-     image:{url:'attachment://kolega.png'},footer:{text:'Status saat dikirim   /   Kontrol berlaku untuk lagu aktif'}}],
+     image:banner?{url:'attachment://kolega.png'}:undefined,footer:{text:'Status saat dikirim   /   Kontrol berlaku untuk lagu aktif'}}],
    components:[row(button('m:previous','Sebelum'),button('m:pause','Jeda'),button('m:resume','Lanjut',1),button('m:skip','Lewati'),button('m:stop','Stop',4)),
      row(button('m:replay','Ulang'),button('m:favorit','Favorit'),button('m:queue','Antrean'),button('m:history','Riwayat'))]
  }
@@ -35,7 +38,7 @@ function results(key,d){
  const hits=d.tracks.slice(d.page*5,d.page*5+5)
  const pages=Math.ceil(d.tracks.length/5)
  return {
-   embeds:[{author:{name:'YOUTUBE MUSIC'},title:(d.artists?'ARTIS':'LAGU')+'   /   '+clean(d.query),color:0xc0ed42,
+   embeds:[{author:{name:'KOLEGA   /   YOUTUBE MUSIC'},title:(d.artists?'ARTIS':'LAGU')+'   /   '+clean(d.query),color:accent,
      description:hits.map(({name},n)=>'**0'+(n+1)+'**   '+clean(name)).join('\n\n'),
      footer:{text:'Halaman '+(d.page+1)+' / '+pages+'    ·    Buka di YouTube Music. Tidak masuk antrean voice.'}}],
    components:[row(...hits.map((t,n)=>d.artists?button('find:'+key+':'+n,'0'+(n+1),1):{type:2,style:5,label:'Buka 0'+(n+1),url:t.url})),

@@ -21,8 +21,9 @@
 |---|---|
 | Perintah dan panel | View Channels, Send Messages, Embed Links, Attach Files, Read Message History |
 | Voice dan audio | Connect, Speak |
-| Ruang sementara | Manage Channels, Move Members |
+| Ruang sementara | Manage Channels, Manage Roles, Move Members. Pastikan izin kirim dan baca pesan juga berlaku di lobi serta kategori voice |
 | Reaction role | Add Reactions, Manage Roles. Posisikan role bot di atas role yang dapat dipilih |
+| Webhook promo | Manage Webhooks untuk Kolega dan pengelola di channel tujuan. Mode bot biasa bisa dipakai tanpa izin ini |
 
 Kolega memakai slash command. Message Content Intent tidak diperlukan. Gunakan aplikasi khusus Kolega karena startup mendaftarkan ulang daftar perintah pada cakupan yang dipilih. Lihat [panduan aplikasi Discord](https://docs.discord.com/developers/quick-start/getting-started).
 
@@ -70,7 +71,8 @@ BRIDGE_SECRET=GANTI_DENGAN_64_KARAKTER_HEX_DARI_VPS
 - `DISCORD_TOKEN` wajib. Gunakan token bot, bukan client secret.
 - `GUILD_ID` dapat dikosongkan untuk perintah global. Gunakan satu server dahulu agar mudah memeriksa hasil.
 - `PUBLIC_URL` dan `BRIDGE_SECRET` harus sama dengan `.env` dashboard. Gunakan origin HTTPS tanpa path, tanpa `/bridge`. Jika dashboard belum dipasang, hilangkan keduanya untuk menjalankan fitur Discord saja.
-- `ITAD_KEY` opsional untuk promo. Buat di [IsThereAnyDeal](https://isthereanydeal.com/apps/). `MUSIC_CATALOG_URL` opsional untuk pustaka audio berizin.
+- Kosongkan `ITAD_KEY` untuk memakai [RSS resmi IsThereAnyDeal](https://isthereanydeal.com/feeds/). Jika sudah punya kunci API aktif, Anda dapat mengisinya. Hapus teks contoh atau kunci kedaluwarsa agar bot kembali ke RSS.
+- `MUSIC_CATALOG_URL` opsional untuk [pustaka audio berizin](README.md). Tanpa pustaka, gunakan `/play file`. Jika FFmpeg tidak ada di PATH dan paket opsional tidak terpasang, isi `FFMPEG_PATH` dengan path absolut executable yang dapat dijalankan oleh bot.
 - Token, kunci promo, dan rahasia bridge tidak perlu ditambahkan ke Git. Jangan kirim tangkapan layar yang memuat nilainya.
 
 ### Konfigurasi Lavalink yang sudah ada
@@ -113,7 +115,28 @@ npm start
 | `/search judul:piano` | Hasil metadata jika node mendukung pencarian YouTube Music. Tombol membuka pemutar resmi |
 | `/play file` | Masuk voice dan pilih berkas uji milik sendiri. Periksa `/pause`, `/resume`, `/queue` dan `/stop` |
 
-`/play judul` juga hanya menghasilkan tautan. Untuk menguji audio lewat Lavalink, hubungkan pustaka berizin, izinkan node privat, lalu gunakan `/play koleksi`. Pastikan mesin yang muncul di panel adalah Lavalink. Uji unggahan saja belum membuktikan jalur Lavalink berfungsi.
+### Musik di channel pengguna
+
+Masuk ke voice biasa, lalu gunakan `/play file` dengan lampiran audio milik sendiri hingga 50 MB, sesuai batas unggah Discord. Bot bergabung ke voice pengirim. Pastikan panel menunjukkan **Altare**. Tombol jeda dan lanjut bekerja tanpa izin Attach Files untuk bot, tetapi banner memerlukan izin itu.
+
+Untuk `/play judul` atau `/play koleksi`, isi `MUSIC_CATALOG_URL` dengan URL HTTPS indeks audio berizin sesuai README. Pilih judul dari saran. Jika ingin memeriksa jalur Lavalink, setel `LAVALINK_PRIVATE_CATALOG=true`, tunggu log koneksi, hentikan sesi lama dengan `/stop`, lalu putar judul. Periksa nama mesin di panel. Sesi yang dimulai ketika node offline bisa memakai FFmpeg. `/search` hanya mencari metadata dan membuka tautan YouTube Music.
+
+### Ruang sementara
+
+Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Masuk ke lobi dan buka ikon chat pada **ruang yang baru dibuat**. Uji menu pengaturan dan akses. Panel lama di channel teks terpisah bisa dihapus setelah pengujian. Pemilik atau pengelola yang masuk ke ruang bisa memperbarui panel dengan `/voice panel`.
+
+### Role lewat reaksi
+
+1. Siapkan role biasa tanpa izin moderasi, di bawah role Kolega dan pengelola. Pengelola memerlukan Manage Server dan Manage Roles.
+2. Jalankan `/autorole tambah channel:#pilih-role emoji:🎮 role:@Gamer`. Jika panel sudah ada, cek `/autorole daftar` lalu `/autorole sinkron channel:#pilih-role`.
+3. Gunakan akun anggota yang belum memiliki role tersebut. Tambah reaksi biasa lalu lepaskan. Sinkronkan ulang sesudah gangguan. Hanya pemberian yang tercatat oleh bot yang dapat dicabut otomatis. Super Reaction tidak dihitung.
+
+### Promo tanpa API key
+
+1. Uji `/promo terbaru region:ID`. RSS mencakup promo terbaru untuk ID/IDR dan US/USD. Pencarian dan filter hanya berlaku untuk isi feed, dengan cache 10 menit.
+2. Jalankan `/promo atur channel:#promo region:ID diskon:50 menit:60 kirim:webhook`. Bot membuat atau memakai kembali webhook **Kolega Promo** di channel tersebut. Tidak perlu menyalin URL webhook. Gunakan `kirim:bot` untuk pengiriman biasa.
+3. Cek `/promo status` dan gunakan `/promo uji` untuk mengirim satu pesan uji. Pengiriman pertama dapat langsung menampilkan hingga enam promo. Bot memeriksa feed setiap 15–1440 menit sesuai pengaturan, menampilkan hingga enam promo baru dan menandai seluruh hasil yang cocok sebagai sudah diperiksa.
+4. Satu server memiliki satu aturan. `/promo mati` menghentikan pengiriman. Webhook tetap ada dan dapat dihapus melalui pengaturan Integrations Discord.
 
 ## 5. Perbaikan cepat
 
@@ -121,9 +144,10 @@ npm start
 |---|---|
 | `Cannot find module` | Periksa root, versi Node dan instalasi dependensi. Jangan menjalankan `bot.mjs` langsung |
 | Slash command tidak muncul | Cocokkan GUILD_ID, aplikasi pemilik token dan scope instalasi. Periksa log pendaftaran |
-| `Lavalink memerlukan…` atau kesalahan origin | Periksa URL tanpa path, pasangan protokol dan nilai yang menimpa `lavalink.env` |
+| Kesalahan origin Lavalink | Periksa URL tanpa path, pasangan protokol dan nilai yang menimpa `lavalink.env` |
 | `401` dari Lavalink | Cocokkan sandi node dengan variabel Altare. Ini berbeda dari rahasia dashboard |
 | `/dashboard` gagal | Cocokkan origin dan 64 karakter hex. Periksa proxy WSS `/bridge` di VPS. Minta tautan baru setelah restart |
+| Bot tidak masuk voice | Pastikan ada file atau judul pustaka yang cocok, lalu cek View Channel, Connect, Speak, kapasitas ruang dan akses UDP |
 | Tidak ada suara | Periksa Connect, Speak, izin channel, FFmpeg, UDP keluar, versi Lavalink 4.2+ dan log node |
 
 ## 6. Pembaruan dan pemulihan

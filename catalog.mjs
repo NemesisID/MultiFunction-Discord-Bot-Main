@@ -32,6 +32,7 @@ export async function refresh(base=process.env.MUSIC_CATALOG_URL){
    return true
  }catch{console.warn('Katalog musik gagal dimuat. Periksa MUSIC_CATALOG_URL dan format JSON.');return false}
 }
+export const hasLibrary=()=>tracks.size>0
 export const lookup=id=>tracks.get(id)
 export function library(query=''){
  const q=fold(query),terms=q.split(/\s+/)

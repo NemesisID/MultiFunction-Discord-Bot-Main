@@ -1,3 +1,4 @@
+import {feedOffers} from './deals.mjs'
 export function normalize({id,title,deal:d},region){
  if(!d || d.price?.currency!==(region==='ID'?'IDR':'USD') || !(d.cut>0) ||
    !Number.isFinite(d.price.amount) || !/^https:\/\//.test(d.url) ||
@@ -24,7 +25,7 @@ export function nextTrack(s,skip=false){
 const cache=new Map()
 async function api(path,params,body){
  const key=process.env.ITAD_KEY
- if(!key)throw Error('Admin perlu mengisi ITAD_KEY di VPS.')
+ if(!key)throw Error('Admin perlu mengisi ITAD_KEY di Altare.')
  const id=JSON.stringify([path,params,body])
  if(cache.get(id)?.until>Date.now())return cache.get(id).data
  const res=await fetch('https://api.isthereanydeal.com/'+path+'?'+new URLSearchParams({...params,key}),{
@@ -37,6 +38,7 @@ async function api(path,params,body){
  return data
 }
 export async function offers({region,store,title,min=1},get=api){
+ if(get===api&&!process.env.ITAD_KEY)return feedOffers({region,store,title,min})
  const params={country:region}
  if(store && store!=='semua'){
    const shops=await get('service/shops/v1',{country:region})
@@ -72,7 +74,7 @@ const panelOptions=[option('channel','Channel panel role',7,true,{channel_types:
 export const commands=[
  cmd('autorole','Kelola role dengan reaksi',[
    sub('tambah','Tambahkan pilihan ke panel',[...panelOptions,option('role','Role komunitas',8,true)]),
-   sub('hapus','Hapus satu pilihan',panelOptions),sub('daftar','Tampilkan aturan aktif')]),
+   sub('hapus','Hapus satu pilihan',panelOptions),sub('sinkron','Periksa panel dan sinkronkan reaksi biasa',[panelOptions[0]]),sub('daftar','Tampilkan aturan aktif')]),
  cmd('dashboard','Buka panel web admin Kolega'),
  cmd('bantuan','Panduan Kolega'),
  cmd('search','Cari lagu atau artis di YouTube Music',[option('judul','Kata kunci',3,true,{max_length:80})]),
@@ -87,7 +89,7 @@ export const commands=[
  cmd('efek','Equalizer mulai lagu berikutnya',[pick('mode',['normal','bass','vokal','treble'],true)]),
  cmd('favorit','Simpan atau lepas favorit lagu aktif'),
  cmd('playlist','Playlist pribadi per server',[pick('aksi',['tambah','lihat','putar','hapus','daftar'],true),option('nama','Nama playlist, default favorit',3,false,{max_length:32}),number('nomor',50,1,false)]),
- cmd('play','Buka hasil YouTube Music atau putar audio milik Anda di voice',[option('file','MP3, WAV, OGG, FLAC, M4A atau AAC',11),option('judul','Cari di YouTube Music dan buka di pemutar resmi',3,false,{max_length:100}),option('koleksi','Putar dari pustaka berizin jika dikonfigurasi',3,false,{autocomplete:true})]),
+ cmd('play','Putar unggahan atau judul pustaka berizin di voice',[option('file','MP3, WAV, OGG, FLAC, M4A atau AAC',11),option('judul','Judul audio untuk diputar di voice',3,false,{max_length:100,autocomplete:true}),option('koleksi','Putar dari pustaka berizin jika dikonfigurasi',3,false,{autocomplete:true})]),
  ...Object.entries({queue:'Lihat antrean',nowplaying:'Sedang diputar',pause:'Jeda',resume:'Lanjut',skip:'Lewati',stop:'Kosongkan dan keluar',shuffle:'Acak antrean'}).map(([n,d])=>cmd(n,d)),
  cmd('loop','Mode pengulangan',[pick('mode',['mati','satu','semua'],true)]),
  cmd('volume','Atur volume',[number('persen',100)]),
@@ -95,10 +97,11 @@ export const commands=[
  cmd('promo','Promo game regional',[
  sub('cari','Cari diskon game',[{...title,required:true},...filters]),
  sub('terbaru','Promo aktif terbaru',filters),
- sub('atur','Aktifkan notifikasi untuk server',[option('channel','Tujuan notifikasi',7,true,{channel_types:[0,5]}),...filters,title,number('menit',1440,15,false)]),
- sub('status','Lihat pengaturan'),sub('mati','Matikan notifikasi')]),
+ sub('atur','Aktifkan notifikasi untuk server',[option('channel','Tujuan notifikasi',7,true,{channel_types:[0,5]}),...filters,title,number('menit',1440,15,false),pick('kirim',['bot','webhook'])]),
+ sub('uji','Kirim uji ke channel promo'),sub('status','Lihat pengaturan'),sub('mati','Matikan notifikasi')]),
  cmd('voice','Kelola ruang sementara',[
- sub('setup','Pilih channel pemicu dan tempat panel',[option('lobi','Voice channel dalam kategori',7,true,{channel_types:[2]}),option('panel','Channel teks',7,true,{channel_types:[0]})]),
+ sub('setup','Pilih lobi pembuat ruang sementara',[option('lobi','Voice channel dalam kategori',7,true,{channel_types:[2]})]),
+ sub('panel','Tampilkan kembali panel di chat ruang ini'),
  sub('nonaktif','Hentikan pembuatan ruang baru'),
  ...Object.entries(actions).map(([n,d])=>sub(n,d,({
  nama:[option('teks','Nama ruang',3,true,{min_length:1,max_length:80})],
