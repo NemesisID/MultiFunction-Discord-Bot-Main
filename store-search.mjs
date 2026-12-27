@@ -1,8 +1,9 @@
 import {offers} from './core.mjs'
+import {shops,fold,catalogSearch} from './catalogs.mjs'
 
 const cache=new Map()
-let active=0,retryAt=0
-const fold=s=>s.toLowerCase().replace(/[™®©]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+let retryAt=0
+const active=new Map()
 
 async function request(path,params,signal){
  const url='https://store.steampowered.com/api/'+path+'?'+new URLSearchParams(params)
@@ -40,33 +41,48 @@ async function loadSteam(region,term){
  }
  return rows
 }
-function steamSearch({title,region}){
+function search(store,{title,region}){
  const term=title.trim().toLowerCase().replace(/\s+/g,' ')
- const key=region+'|'+term
+ const key=store+'|'+region+'|'+term
  if(cache.get(key)?.until>Date.now())return cache.get(key).pending
- if(active>=4||Date.now()<retryAt)return Promise.reject(Error('Steam busy'))
- active++
- const pending=loadSteam(region,term).catch(error=>{
+ const count=active.get(store)||0
+ if(count>=3||store==='steam'&&Date.now()<retryAt)return Promise.reject(Error('Store busy'))
+ active.set(store,count+1)
+ const request=store==='steam'?loadSteam(region,term):catalogSearch(store,region,term)
+ const pending=request.catch(error=>{
    cache.delete(key)
    throw error
- }).finally(()=>{active--})
+ }).finally(()=>active.set(store,active.get(store)-1))
  if(cache.size>=128)cache.delete(cache.keys().next().value)
- cache.set(key,{pending,until:Date.now()+300000})
+ const ttl=['epic','humble'].includes(store)&&process.env.PROMO_APISH_KEY?7200000:300000
+ cache.set(key,{pending,until:Date.now()+ttl})
  return pending
 }
-export async function findPromos(options,itad=offers,steam=steamSearch){
+export async function findPromos(options,itad=offers,lookup=search){
  const {title,store='semua',region,min=1}=options
  if(!['ID','US'].includes(region))throw Error('IsThereAnyDeal region tidak valid.')
- if(!title?.trim()||!['semua','steam'].includes(store))return {items:await itad(options)}
- const [catalog,direct]=await Promise.allSettled([itad(options),steam(options)])
- if(catalog.status==='rejected'&&direct.status==='rejected'){
-   throw Error('Steam dan IsThereAnyDeal sedang tidak dapat diakses. Coba lagi nanti.')
+ if(!title?.trim())return {items:await itad(options)}
+ if(store!=='semua'&&!Object.hasOwn(shops,store))throw Error('Toko tidak dikenal.')
+ const sources=store==='semua'?Object.keys(shops):[store]
+ if(store==='semua'||store==='steam'||process.env.ITAD_KEY)sources.push('itad')
+ const results=await Promise.allSettled(sources.map(async s=>s==='itad'?itad(options):lookup(s,options)))
+ const failed=[],items=[],seen=new Set()
+ let exhausted=false
+ for(const [n,result] of results.entries()){
+   const s=sources[n]
+   if(result.status==='rejected'){
+     if(result.reason?.message==='API.SH quota')exhausted=true
+     failed.push(shops[s]||'IsThereAnyDeal')
+     continue
+   }
+   for(const r of result.value){
+     const shop=Object.keys(shops).find(k=>fold(r.shop).startsWith(k))||fold(r.shop)
+     const key=shop+'|'+fold(r.title)
+     if(seen.has(key)||r.expiry&&Date.parse(r.expiry)<=Date.now())continue
+     seen.add(key)
+     if(r.cut>=min)items.push(r)
+   }
  }
- const notice=direct.status==='rejected'?'Steam tidak dapat diakses. Hasil hanya dari IsThereAnyDeal.':
-   catalog.status==='rejected'?'IsThereAnyDeal tidak dapat diakses. Hasil hanya dari Steam.':''
- const steamRows=direct.value||[]
- const names=new Set(steamRows.map(r=>fold(r.title)))
- const extra=(catalog.value||[]).filter(r=>r.shop.toLowerCase()!=='steam'||!names.has(fold(r.title)))
- const items=[...steamRows,...extra].filter(r=>r.cut>=min)
- return {items,notice}
+ const notice=failed.length?'Harga belum bisa diperiksa di '+failed.join(', ')+'.'+(exhausted?' Batas pemakaian API.SH Kolega tercapai.':''):''
+ return {items,notice,unavailable:failed.length===sources.length}
 }

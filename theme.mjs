@@ -17,6 +17,6 @@ export const help=()=>[
    'Gunakan /queue untuk antrean, /nowplaying untuk kontrol, /favorit dan /playlist untuk menyimpan lagu YouTube Music.'
  ]:['Pemutaran YouTube Music nonaktif.']),
  ...(youtubeEnabled()?['/search tetap dapat mencari tautan YouTube Music saat pemutaran nonaktif.']:[]),
- '**Promo game**','Gunakan /promo terbaru atau /promo cari. Buka enam promo per halaman dengan tombol di bawah daftar. Pengelola bisa memasang /promo atur dengan tujuan webhook.',
+ '**Promo game**','Gunakan /promo terbaru atau /promo cari dengan judul. Pilih Steam, Epic Games Store, GOG, Humble Store, Fanatical atau semua. Harga mengikuti mata uang toko. Pengelola bisa memasang /promo atur dengan tujuan webhook.',
  '**Pengelola server**','/voice setup · /autorole tambah · /autorole sinkron · /dashboard'
 ].join('\n')

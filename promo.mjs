@@ -13,8 +13,8 @@ const priceFormats={
 export function webOffers(items,region,notice=''){
  const itad=process.env.ITAD_KEY?'IsThereAnyDeal API':'IsThereAnyDeal RSS'
  const source=[...new Set(items.map(row=>row.source||itad))].join(' + ')
- return {source,notice,offers:items.map(({title,shop,cut,url,amount,expiry})=>({
-   title,shop,cut,url,expiry,price:amount===0?'GRATIS':priceFormats[region].format(amount)
+ return {source,notice,offers:items.map(({title,shop,cut,url,amount,expiry,currency})=>({
+   title,shop,cut,url,expiry,price:amount===0?'GRATIS':priceFormats[currency==='USD'?'US':region].format(amount)
  }))}
 }
 function snapshot(items,region,guild,user,notice){

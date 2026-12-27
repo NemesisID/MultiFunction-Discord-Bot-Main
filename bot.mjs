@@ -31,7 +31,7 @@ function serial(id,fn){
  return task
 }
 function settings(p){
- return '<#'+p.channel+'> • '+(p.delivery||'bot')+' • '+p.region+' • '+p.store+' • ≥ '+p.min+'% • tiap '+p.minutes+' menit • '+(p.title||'semua judul')+(p.error?' • Pemeriksaan gagal, cek log bot di VPS.':'')
+ return '<#'+p.channel+'> • '+(p.delivery||'bot')+' • '+p.region+' • '+p.store+' • ≥ '+p.min+'% • tiap '+p.minutes+' menit • '+(p.title||'semua judul')+(p.error?' • Pemeriksaan gagal, cek log bot di VPS.':p.notice?' • '+p.notice:'')
 }
 async function promo(i,s,admin,web=false){
  const o=i.options,k=o.getSubcommand()
@@ -56,16 +56,17 @@ async function promo(i,s,admin,web=false){
    if(p.delivery==='webhook'&&(!sender.has('ManageWebhooks')||!bot?.has('ManageWebhooks')))return 'Webhook memerlukan izin Manage Webhooks untuk Anda dan Kolega di channel tujuan.'
    if(!bot?.has(['ViewChannel','SendMessages','EmbedLinks']))return 'Kolega perlu izin melihat, mengirim, dan menyematkan tautan di channel itu.'
    const result=await findPromos(p)
+   if(result.unavailable)return result.notice+' Pengaturan notifikasi belum diubah.'
    await delivery(channel,i.guild.members.me,p.delivery)
    Object.assign(p,{channel:channel.id,minutes:o.getInteger('menit')||60,seen:[],next:0})
    s.promo=p;save()
    await notify(i.guild,p,result)
-   return 'Notifikasi aktif • '+settings(p)+(result.notice?'\n'+result.notice:'')
+   return 'Notifikasi aktif • '+settings(p)
  }
- const {items,notice}=await findPromos(p)
+ const {items,notice,unavailable}=await findPromos(p)
+ if(unavailable)return notice+' Coba lagi nanti atau pilih toko lain.'
  if(!items.length){
-   const scope=p.title&&['semua','steam'].includes(p.store)?'Cek ejaan judul atau turunkan diskon minimum.':
-     process.env.ITAD_KEY?'Coba judul atau toko lain.':'RSS hanya memuat promo terbaru. Masukkan judul dan pilih Steam atau semua untuk mencari langsung di Steam.'
+   const scope=p.title?'Cek ejaan judul atau turunkan diskon minimum.':'Masukkan judul untuk mencari langsung di katalog toko.'
    return (notice?notice+' ':'')+'Belum ditemukan diskon ≥ '+p.min+'% di region '+p.region+' untuk filter ini. '+scope
  }
  return web?webOffers(items,p.region,notice):promoPanel(items,p.region,i.guildId,i.user.id,notice)
@@ -77,6 +78,7 @@ async function notify(g,p,initial){
    const {items,notice}=initial||await findPromos(p)
    if(state(g.id).promo!==p)return
    await publishPromo(g,p,items,notice)
+   p.notice=notice
    p.error=false
  }catch(e){console.warn('Notifikasi promo gagal',e.code||e.name);p.error=true}
  save()

@@ -126,9 +126,23 @@ Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Ma
 3. Cek `/promo status` dan gunakan `/promo uji` untuk mengirim satu pesan uji. Bot memeriksa feed setiap 15–1440 menit sesuai pengaturan. Seluruh promo baru dalam satu pemeriksaan bisa dibuka per enam hasil. Bot mencatatnya setelah pengiriman berhasil.
 4. Satu server memiliki satu aturan. `/promo mati` menghentikan pengiriman. Webhook tetap ada dan dapat dihapus melalui pengaturan Integrations Discord.
 
-### Menelusuri halaman promo
+### Mencari di katalog toko
 
-Jika ada judul dan toko Steam atau semua, Kolega mencari kandidat lewat Steam Store dan memeriksa harga regional dalam satu permintaan gabungan. Ini berlaku juga untuk notifikasi dengan filter judul dan pencarian di dashboard. Tidak perlu kunci Steam. Hasil regional disimpan lima menit. Endpoint toko bisa berubah atau membatasi permintaan. Jika satu sumber gagal, Kolega menampilkan hasil yang masih tersedia dan memberi tahu pengguna saat pencarian. Tanpa kunci IsThereAnyDeal, cakupan toko selain Steam tetap mengikuti RSS.
+Gunakan `/promo cari judul:Resident Evil region:ID toko:semua` atau pilih `steam`, `epic`, `gog`, `humble`, atau `fanatical`. Kolega menanyakan judul ke katalog toko dan menampilkan penawaran yang sedang diskon. Filter judul juga berlaku untuk notifikasi dan dashboard. Tanpa judul, sumber tetap IsThereAnyDeal. Untuk semua toko dan Steam, hasil IsThereAnyDeal melengkapi pencarian langsung. Jika ada ITAD_KEY, API tersebut juga dapat melengkapi pencarian toko lain.
+
+Kolega memakai Steam Store, katalog GOG, [layanan resmi Fanatical](https://www.fanatical.com/for-ai), Epic Games Store dan Humble Store. Harga Indonesia bisa ditagih dalam USD, misalnya di GOG dan Fanatical. Kolega tidak mengonversi USD ke rupiah. Daftar terbatas pada kandidat yang dikembalikan tiap toko. Konfirmasikan harga dan aktivasi saat checkout.
+
+### Cadangan gratis untuk Epic dan Humble
+
+Permintaan katalog dari VPS bisa ditolak dengan HTTP 403. Kolega menyebut toko yang belum berhasil diperiksa. Untuk menambahkan sumber cadangan, ikuti langkah berikut.
+
+1. Buat akun gratis di [API.SH](https://app.api.sh/), verifikasi email dan buat satu kunci khusus Kolega. Gunakan akun gratis tanpa saldo berbayar atau isi ulang otomatis. [Epic](https://api.sh/epic-games-api) dan [Humble](https://api.sh/humble-bundle-api) berbagi kuota 1.000 kredit gratis per bulan saat integrasi ini diuji. Periksa kembali tarif dan kuota sebelum aktivasi.
+2. Masukkan `PROMO_APISH_KEY` ke `.env` proses bot di VPS dan mulai ulang bot. Simpan kuncinya hanya di VPS. Biarkan kosong untuk menonaktifkan cadangan.
+3. Uji `/promo cari judul:witcher region:ID toko:epic` lalu `toko:humble`. Jika cadangan mengembalikan promo, nama sumber memuat API.SH. Tanpa akses ke kedua sumber, periksa peringatan pada hasil atau `/promo status`.
+
+Cache pencarian berlaku lima menit. Saat cadangan aktif, cache Epic dan Humble berlaku dua jam, termasuk untuk pemantauan otomatis. Satu proses bot membatasi pemakaian cadangan gabungan hingga 900 percobaan selama 31 hari berjalan. Pertahankan berkas `data/promo-credits.json` saat memperbarui bot. Penggunaan akun yang sama oleh aplikasi atau instalasi lain tidak masuk hitungan lokal.
+
+### Menelusuri halaman promo
 
 Gunakan `/promo terbaru` atau `/promo cari`. Jika hasilnya lebih dari enam, tombol **Awal**, **Sebelumnya**, **Berikutnya**, dan **Akhir** muncul di bawah daftar. Pemanggil perintah mengubah halaman pesan asli. Anggota lain dan pembaca notifikasi membuka salinan pribadi. Untuk webhook biasa, Kolega mengirim tombol lewat pesan pendamping di channel yang sama. Pastikan Kolega bisa mengirim pesan di sana.
 

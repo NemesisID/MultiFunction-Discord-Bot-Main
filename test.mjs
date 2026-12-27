@@ -5,6 +5,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalize,fresh,successor,nextTrack,commands,offers} from './core.mjs'
 import {findPromos} from './store-search.mjs'
+import {backupSearch,reserveCredit} from './catalogs.mjs'
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 test('Dave The Diver di luar RSS, harga Steam regional, cache lintas kapital dan diskon minimum',async t=>{
  const opts={region:'ID',store:'steam',title:'Dave The Diver',min:50}
  const get=t.mock.method(globalThis,'fetch',async url=>{
@@ -23,7 +27,7 @@ test('Dave The Diver di luar RSS, harga Steam regional, cache lintas kapital dan
    return Response.json({1868140:{success:true,data:{price_overview:{currency:'IDR',initial:16599900,final:8299900,discount_percent:50}}}})
  })
  const rss=async()=>[]
- const [{items},mixed]=await Promise.all([findPromos(opts,rss),findPromos({...opts,title:'  DAVE   THE DIVER ',store:'semua'},rss)])
+ const [{items},mixed]=await Promise.all([findPromos(opts,rss),findPromos({...opts,title:'  DAVE   THE DIVER '},rss)])
  assert.equal(items.length,1)
  assert.deepEqual(mixed.items,items)
  assert.equal(items[0].amount,82999)
@@ -38,18 +42,87 @@ test('pencarian menggabungkan toko, menghapus Steam ganda, dan mengisolasi gangg
  const item={shop:'Steam',title:'Portal',cut:80,amount:1.99,key:'a'}
  const other={...item,shop:'GOG',key:'b'}
  const direct={...item,source:'Steam',title:'PORTAL™',key:'c'}
- const itad=async()=>[item,other],steam=async()=>[direct]
+ const itad=async()=>[item,other],steam=async s=>s==='steam'?[direct]:[]
  const fail=async()=>{throw Error('offline')}
  assert.deepEqual((await findPromos(options,itad,steam)).items,[direct,other])
  assert.deepEqual((await findPromos(options,fail,steam)).items,[direct])
  const partial=await findPromos(options,itad,fail)
  assert.deepEqual(partial.items,[item,other])
  assert.match(partial.notice,/Steam/)
- await assert.rejects(findPromos(options,fail,fail),/Steam/)
+ assert.equal((await findPromos(options,fail,fail)).unavailable,true)
  const unused=async()=>assert.fail('Steam seharusnya tidak diakses')
- for(const opt of [{store:'gog'},{title:''}]){
-   assert.deepEqual(await findPromos({...options,...opt},itad,unused),{items:[item,other]})
+ assert.deepEqual(await findPromos({...options,title:''},itad,unused),{items:[item,other]})
+})
+test('empat katalog tanpa RSS, mata uang asli, diskon minimum dan judul relevan',async t=>{
+ const requests=[]
+ const title='Resident Evil'
+ const restore=['ITAD_KEY','PROMO_APISH_KEY']
+ for(const k of restore){
+   const before=process.env[k]
+   delete process.env[k]
+   t.after(()=>{if(before!==undefined)process.env[k]=before})
  }
+ t.mock.method(globalThis,'fetch',async (url,init)=>{
+   const {hostname,searchParams:q}=new URL(url)
+   requests.push(hostname)
+   if(hostname==='catalog.gog.com'){
+     assert.equal(q.get('countryCode'),'ID')
+     const p={id:1,title,storeLink:'https://www.gog.com/en/game/re',price:{discount:'-75%',baseMoney:{amount:'20',currency:'USD'},finalMoney:{amount:'5',currency:'USD'}}}
+     return Response.json({products:[p,{...p,title:'Other'},{...p,storeLink:'https://other.test/'}]})
+   }
+   if(hostname==='www.humblebundle.com'){
+     assert.equal(q.get('country'),'ID')
+     return Response.json({results:[{human_name:title,human_url:'resident-evil',current_price:[5,'USD'],full_price:[10,'USD']}]})
+   }
+   if(hostname==='store.epicgames.com'){
+     assert.equal(JSON.parse(q.get('variables')).country,'ID')
+     const price={totalPrice:{currencyCode:'IDR',currencyInfo:{decimals:2},originalPrice:10000000,discountPrice:4000000}}
+     return Response.json({data:{Catalog:{searchStore:{elements:[{id:'e',title,productSlug:'resident-evil',price}]}}}})
+   }
+   assert.equal(hostname,'mcp.fanatical.com')
+   if(init.method==='DELETE')return new Response(null)
+   const {method,id,params}=JSON.parse(init.body)
+   if(method==='initialize')return Response.json({id,result:{}},{headers:{'mcp-session-id':'stub'}})
+   assert.equal(init.headers['mcp-session-id'],'stub')
+   if(method==='notifications/initialized')return new Response(null)
+   assert.equal(params.arguments.region,'ID')
+   const results=[{product_id:'f',name:title,url:'https://www.fanatical.com/en/game/resident-evil',full_price:20,price:6,discount_percent:70,valid_until:2000000000}]
+   return new Response('event: message\ndata: '+JSON.stringify({id,result:{structuredContent:{region:'ID',currency:'USD',results}}})+'\n\n')
+ })
+ const unused=t.mock.fn(async()=>[])
+ for(const [store,cut] of [['gog',75],['epic',60],['humble',50],['fanatical',70]]){
+   const opts={store,region:'ID',title,min:cut}
+   const {items,notice}=await findPromos(opts,unused)
+   assert.equal(notice,'',store)
+   assert.equal(items.length,1)
+   assert.equal(items[0].cut,cut)
+   assert.match(webOffers(items,'ID').offers[0].price,store==='epic'?/Rp.*40\.000/:/US\$/)
+   assert.equal((await findPromos({...opts,min:cut+1},unused)).items.length,0)
+ }
+ assert.equal(unused.mock.callCount(),0)
+ assert.equal(requests.length,7)
+})
+test('API.SH cadangan hanya memakai host tetap, region dan anggaran tersimpan',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'kolega-catalog-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const path=join(dir,'credits.json'),now=Date.now()
+ writeFileSync(path,JSON.stringify(Array(898).fill(now)))
+ const get=t.mock.method(globalThis,'fetch',async (url,init)=>{
+   const u=new URL(url)
+   assert.equal(u.origin,'https://api.api.sh')
+   assert.equal(u.searchParams.get('country'),'ID')
+   assert.equal(init.headers['x-api-key'],'stub')
+   const product=u.pathname==='/epic-games/v1/search'?
+     {id:'1',title:'Test',price:50000,original_price:100000,currency:'IDR',url:'https://store.epicgames.com/p/test'}:
+     {slug:'test',name:'Test',price:5,full_price:10,currency:'USD',url:'https://www.humblebundle.com/store/test'}
+   return Response.json({items:[{...product,discount_percent:50}]})
+ })
+ const lookup=s=>backupSearch(s,'ID','test','stub',()=>reserveCredit(path,now))
+ assert.equal((await lookup('epic'))[0].amount,50000)
+ assert.equal((await lookup('humble'))[0].amount,5)
+ await assert.rejects(lookup('epic'),/quota/)
+ assert.equal(get.mock.callCount(),2)
+ reserveCredit(path,now+32*86400000)
 })
 test('Steam US terpisah dari ID, harga region salah dan batas permintaan memicu peringatan',async t=>{
  const {findPromos:lookup}=await import('./store-search.mjs?regions')
