@@ -1,11 +1,15 @@
 import {Client,Events,GatewayIntentBits as Intent,escapeMarkdown} from 'discord.js'
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
 import {commands,offers,fresh} from './core.mjs'
-import {music,library,checkListeners,status} from './music.mjs'
+import {startAudio,music,checkListeners,status,restore} from './music.mjs'
+import {label,youtubeSearch} from './lavalink.mjs'
+import {playerPanel,searchPanel,choose} from './panel.mjs'
+import {library,refresh} from './catalog.mjs'
 import {dashboard,link} from './web.mjs'
 import {configure,react,roleView} from './roles.mjs'
 import {voice,joined,reconcile,prompt} from './voice.mjs'
 const client=new Client({intents:[Intent.Guilds,Intent.GuildVoiceStates,Intent.GuildMessages,Intent.GuildMessageReactions,Intent.GuildExpressions??Intent.GuildEmojisAndStickers],allowedMentions:{parse:[]}})
+startAudio(client)
 mkdirSync('data',{recursive:true})
 const path='data/kolega.json'
 const db=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):{}
@@ -74,24 +78,52 @@ client.on('raw',({t,d})=>{
    })
  }
 })
+function panelResult(i,result){
+ const a=status(i.guildId)
+ if(!a||typeof result!=='string'||!(/^(Masuk antrean|▶)/.test(result)))return result
+ if(!i.appPermissions?.has(['AttachFiles','EmbedLinks']))return result
+ return playerPanel(a,result.startsWith('▶')?undefined:result)
+}
 client.on(Events.InteractionCreate,async i=>{
  if(!i.inCachedGuild())return
  try{
-   if(i.isAutocomplete())return await i.respond(library(i.options.getFocused()).slice(0,25).map(value=>({name:value,value})))
+   if(i.isAutocomplete())return await i.respond(library(i.options.getFocused()).slice(0,25))
+   if(i.isButton()&&i.customId.startsWith('find:')){
+     const selected=choose(i)
+     if(selected.error)return await i.reply({content:selected.error,flags:64})
+     return await i.update(selected.page)
+   }
+   if(i.isButton()&&i.customId.startsWith('m:')){
+     await i.deferReply({flags:64})
+     const result=await serial(i.guildId,()=>music(i,state(i.guildId),save,i.customId.slice(2)))
+     const a=status(i.guildId)
+     if(i.message.embeds.length){
+       if(a?.playing){
+         const updated=playerPanel(a)
+         await i.message.edit({content:null,embeds:updated.embeds,components:updated.components}).catch(()=>{})
+       }else await i.message.edit({components:[]}).catch(()=>{})
+     }
+     return await i.editReply(result)
+   }
    const component=i.customId?.startsWith('v:')
    if(!component&&!i.isChatInputCommand())return
    const k=component?'voice':i.commandName
    const action=component?i.customId.slice(2):i.options.getSubcommand(false)
    if(component&&await prompt(i,action))return
+   if(k==='search'||k==='play'&&i.options.getString('judul')){
+     await i.deferReply()
+     const result=k==='search'?await youtubeSearch(i.options.getString('judul')):await music(i,state(i.guildId),save)
+     return await i.editReply(typeof result==='string'?result:searchPanel(i,result))
+   }
    if(k==='dashboard')return await i.reply({content:link(i),flags:64})
-   await i.deferReply(k==='autorole'||k==='voice'||k==='bantuan'||['atur','mati','status'].includes(action)?{flags:64}:{})
+   await i.deferReply(k==='playlist'||k==='favorit'||k==='autorole'||k==='voice'||k==='bantuan'||['atur','mati','status'].includes(action)?{flags:64}:{})
    const s=state(i.guildId),admin=i.memberPermissions.has('ManageGuild')
    let result
    if(k==='autorole')result=await serial(i.guildId,()=>configure(i,action,s,save))
-   else if(k==='bantuan')result='**Kolega**\nAdmin: /autorole tambah untuk memasangkan emoji dan role.\n🎧 Masuk voice lalu /play file atau judul. Gunakan /queue, /skip, /pause, /resume, /loop, /remove, /shuffle, /volume dan /stop.\n🏷️ /promo terbaru atau /promo cari dengan region ID atau US. Admin dapat memakai /promo atur.\n🔊 Admin menjalankan /voice setup. Masuk lobi lalu gunakan panel atau /voice info.'
+   else if(k==='bantuan')result='**Kolega**\nAdmin: /autorole tambah untuk memasangkan emoji dan role.\n🎧 /search dan /play judul membuka hasil YouTube Music. Untuk voice, gunakan /play file atau /play koleksi dari pustaka berizin. /nowplaying untuk tombol, /favorit dan /playlist untuk koleksi pribadi. Admin: /dj dan /stay. /efek berlaku mulai lagu berikutnya. Coba /history, /previous, /replay, /seek, /sleep dan /autoplay. Gunakan /queue, /skip, /pause, /resume, /loop, /remove, /shuffle, /volume dan /stop.\n🏷️ /promo terbaru atau /promo cari dengan region ID atau US. Admin dapat memakai /promo atur.\n🔊 Admin menjalankan /voice setup. Masuk lobi lalu gunakan panel atau /voice info.'
    else if(k==='promo')result=await promo(i,s,admin)
-   else result=await serial(i.guildId,()=>k==='voice'?voice(i,action,s,save,admin):music(i))
-   await i.editReply(result)
+   else result=await serial(i.guildId,()=>k==='voice'?voice(i,action,s,save,admin):music(i,state(i.guildId),save))
+   await i.editReply(['play','playlist','nowplaying'].includes(k)?panelResult(i,result):result)
  }catch(e){
    log(e)
    if(i.isAutocomplete())return
@@ -117,26 +149,35 @@ function tick(){
    if(!g.available)continue
    const s=state(g.id)
    void notify(g,s.promo).catch(log)
-   serial(g.id,async()=>{for(const id of Object.keys(s.rooms))await reconcile(g,s,save,id)})
+   serial(g.id,async()=>{
+     await restore(g,s,save)
+     for(const id of Object.keys(s.rooms))await reconcile(g,s,save,id)})
  }
 }
 client.once(Events.ClientReady,async()=>{
  if(process.env.PUBLIC_URL&&process.env.BRIDGE_SECRET){
-   const web=dashboard({client,read(g,m){
+   const web=dashboard({client,async read(g,m,data){
+     const audio=status(g.id),engine=label()
+     if(data?.audioOnly)return {audio,engine,stay:!!state(g.id).stay,effect:state(g.id).effect||'normal'}
+     if(typeof data?.findMusic==='string')return youtubeSearch(data.findMusic)
      const s=state(g.id),p=s.promo
      const channels=[...g.channels.cache.values()].filter(c=>[0,2,5].includes(c.type)&&c.permissionsFor(m).has('ViewChannel'))
      return {...roleView(g,m,s),guild:g.name,user:m.displayName,online:Math.floor(process.uptime()),lobby:s.lobby,configured:!!process.env.ITAD_KEY,
-       promo:p&&{...p,seen:undefined},audio:status(g.id),tracks:library().slice(0,500),current:m.voice.channelId,
+       promo:p&&{...p,seen:undefined},audio,engine,stay:!!s.stay,effect:s.effect||"normal",current:m.voice.channelId,
        channels:channels.map(c=>({id:c.id,name:c.name,type:c.type})),
        rooms:channels.filter(c=>s.rooms[c.id]).map(c=>({id:c.id,name:c.name,owner:s.rooms[c.id].owner,limit:c.userLimit,
        members:[...c.members.values()].map(u=>({id:u.id,name:u.displayName}))}))}
    },run(i,d){
      if(d.command==='autorole')return serial(i.guildId,()=>configure(i,d.action,state(i.guildId),save))
      if(d.command==='promo')return promo(i,state(i.guildId),true)
-     return serial(i.guildId,()=>d.command==='voice'?voice(i,d.action,state(i.guildId),save,true):music(i))
+     return serial(i.guildId,()=>d.command==='voice'?voice(i,d.action,state(i.guildId),save,true):music(i,state(i.guildId),save))
    }})
    const {connectBot}=await import('./bridge.mjs')
    web.listen(0,'127.0.0.1',()=>connectBot(web))
+ }
+ if(process.env.MUSIC_CATALOG_URL){
+   await refresh()
+   setInterval(()=>void refresh(),300000)
  }
  console.log('Kolega online',client.user.tag)
  client.user.setActivity('/bantuan')

@@ -1,94 +1,318 @@
 import {createAudioPlayer,createAudioResource,joinVoiceChannel,entersState,VoiceConnectionStatus as Status,AudioPlayerStatus as Audio,StreamType} from '@discordjs/voice'
 import {spawn} from 'node:child_process'
-import {createReadStream,readdirSync,existsSync} from 'node:fs'
+import {existsSync} from 'node:fs'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {nextTrack} from './core.mjs'
+import * as lava from './lavalink.mjs'
+import {lookup,resolve,vote,library} from './catalog.mjs'
+const effects={bass:'bass=g=6',vokal:'equalizer=f=2500:t=q:w=1:g=4',treble:'treble=g=4'}
 const sessions=new Map()
+export function startAudio(client){
+ lava.configure(client,()=>{
+   for(const s of sessions.values())if(s.remote)close(s)
+ })
+}
 export function status(id){
  const s=sessions.get(id)
- return s&&{channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state:s.player.state.status}
+ if(!s)return
+ const state=s.remote?(!s.current?'idle':s.paused?'paused':s.started?'playing':'buffering'):s.player.state.status
+ return {engine:s.remote?'Lavalink':'Altare',autoplay:s.autoplay,seekable:!!s.current?.seekable,requested:s.current?.requested,source:s.current?.id?'Katalog':'Unggahan',elapsed:s.remote?(s.started?Math.floor((s.remote.position||0)/1000):0):Math.floor((s.player.state.resource?.playbackDuration||0)/1000),duration:s.current?.duration,channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state}
 }
 const audio=/\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i
-export function library(query=''){
- if(!existsSync('music'))return []
- return readdirSync('music',{withFileTypes:true}).filter(f=>f.isFile()&&audio.test(f.name)&&f.name.length<=100&&f.name.toLowerCase().includes(query.toLowerCase())).map(f=>f.name)
-}
 function close(s){
  if(sessions.get(s.guild)!==s)return
  sessions.delete(s.guild)
- clearTimeout(s.timer);s.abort?.abort();s.proc?.kill();s.player.stop(true)
+ clearTimeout(s.sleep);clearTimeout(s.timer);s.abort?.abort()
+ if(s.remote){void lava.leave(s.guild);return}
+ s.proc?.kill();s.player.stop(true)
  if(s.conn.state.status!==Status.Destroyed)s.conn.destroy()
 }
 export function checkListeners(g){
  const s=sessions.get(g.id)
- if(s&&!g.channels.cache.get(s.channel)?.members.some(m=>!m.user.bot))close(s)
+ if(s&&!s.db.stay&&!g.channels.cache.get(s.channel)?.members.some(m=>!m.user.bot)){
+   delete s.db.playback;s.save();close(s)
+ }
 }
-async function advance(s,skip=false){
+function pickNext(s){
+ const last=s.history.at(-1)
+ if(!s.autoplay||!last||s.failures>=3)return
+ const recent=new Set(s.history.slice(-10).map(t=>t.id))
+ const choices=library().map(t=>lookup(t.value.slice(1))).filter(t=>(!s.remote||lava.allowed(t))&&!recent.has(t.id))
+ const same=choices.filter(t=>t.artist===last.artist)
+ const pool=same.length?same:choices
+ if(!pool.length)return
+ return {...pool[Math.floor(Math.random()*pool.length)],text:last.text,requested:'Autoplay'}
+}
+function finish(s){
+ s.db.stay=false;delete s.db.playback;s.save();close(s)
+}
+function resetRemote(s){
+ s.ref=null
+ s.started=false
+ s.paused=false
+}
+async function advance(s,skip=false,forced){
  if(sessions.get(s.guild)!==s)return
  clearTimeout(s.timer)
  s.abort?.abort();s.proc?.kill()
- s.current=nextTrack(s,skip);s.skip=false
- if(!s.current){s.timer=setTimeout(()=>close(s),60000);return}
+ if(s.current&&!forced){
+   s.history.push(s.current)
+   if(s.history.length>20)s.history.shift()
+ }
+ resetRemote(s)
+ s.current=forced||nextTrack(s,skip)||pickNext(s)
+ s.skip=false;s.votes.clear();persist(s)
+ if(!s.current){
+   if(!s.db.stay)s.timer=setTimeout(()=>{if(!s.db.stay)close(s)},60000)
+   return
+ }
  const track=s.current
  const abort=s.abort=new AbortController()
  try{
-   let input
-   if(track.url){
-     const response=await fetch(track.url,{signal:abort.signal,redirect:'error'})
-     if(!response.ok)throw Error('Upload kedaluwarsa')
-     input=Readable.fromWeb(response.body)
-   }else input=createReadStream('music/'+track.name)
+   if(s.remote){
+     await lava.playRemote(s,track,abort.signal)
+     return
+   }
+   const timer=setTimeout(()=>abort.abort(Error('timeout')),20000)
+   let response
+   try{response=await fetch(track.url,{signal:abort.signal,redirect:'error'})}finally{clearTimeout(timer)}
+   if(!response.ok){await response.body?.cancel();throw Error('Audio tidak tersedia')}
+   const input=Readable.fromWeb(response.body)
    if(abort.signal.aborted){input.destroy();return}
    const binary=existsSync('node_modules/ffmpeg-static/ffmpeg')?'./node_modules/ffmpeg-static/ffmpeg':'ffmpeg'
-   const p=s.proc=spawn(binary,['-nostdin','-v','error','-protocol_whitelist','pipe','-i','pipe:0','-vn','-ac','2','-ar','48000','-f','s16le','pipe:1'],{stdio:['pipe','pipe','ignore']})
+   const p=s.proc=spawn(binary,['-nostdin','-v','error','-protocol_whitelist','pipe','-i','pipe:0','-vn',...(effects[s.db.effect]?['-af',effects[s.db.effect]]:[]),'-ac','2','-ar','48000','-f','s16le','pipe:1'],{stdio:['pipe','pipe','ignore']})
    p.on('error',()=>p.stdout.destroy())
    pipeline(input,p.stdin,{signal:abort.signal}).catch(()=>p.kill())
    const resource=createAudioResource(p.stdout,{inputType:StreamType.Raw,inlineVolume:true})
    resource.volume.setVolume(s.volume)
    s.player.play(resource)
    await entersState(s.player,Audio.Playing,15000)
+   if(!abort.signal.aborted)s.failures=0
  }catch{
-   if(abort.signal.aborted)return
+   if(s.abort!==abort||sessions.get(s.guild)!==s)return
+   if(s.remote){remoteFailure(s);return}
    s.loop='mati'
-   track.text.send('Audio tidak dapat diputar. Periksa file atau unggah ulang.').catch(()=>{})
-   if(!s.player.stop(true))void advance(s,true)
+   track.text?.send('Audio tidak dapat diputar. Periksa file atau unggah ulang.').catch(()=>{})
+   if(!s.player.stop(true)){s.failures++;void advance(s,true)}
  }
 }
-export async function music(i){
- const g=i.guild,c=i.member.voice.channel,o=i.options,k=i.commandName
- let s=sessions.get(g.id)
- if(!c||c.type!==2||s&&c.id!==s.channel)return 'Masuk ke voice channel yang sama dengan Kolega.'
- if(k==='play'){
-   const file=o.getAttachment('file'),name=o.getString('judul')
-   if(!!file===!!name)return 'Pilih satu file unggahan atau judul koleksi VPS.'
-   if(file&&(!audio.test(file.name)||file.size>50*1024*1024||new URL(file.url).origin!=='https://cdn.discordapp.com'))return 'Pilih file audio Discord hingga 50 MB.'
-   if(name&&!library().includes(name))return 'Pilih nama lengkap lewat saran judul.'
-   if(s?.queue.length>=50)return 'Antrean penuh.'
-   if(!s){
-     const conn=joinVoiceChannel({guildId:g.id,channelId:c.id,adapterCreator:g.voiceAdapterCreator,selfDeaf:true})
-     const player=createAudioPlayer()
-     s={conn,player,channel:c.id,guild:g.id,queue:[],loop:'mati',volume:0.6}
-     sessions.set(g.id,s)
-     conn.on('error',()=>close(s))
-     conn.on(Status.Disconnected,()=>close(s))
-     player.on(Audio.Idle,old=>void advance(s,s.skip||old.status===Audio.Buffering))
-     player.on('error',()=>{s.loop='mati';s.skip=true})
-     conn.subscribe(player)
-     try{await entersState(conn,Status.Ready,20000)}catch{close(s);return 'Gagal tersambung. Cek izin Connect, Speak dan UDP VPS.'}
-   }
-   s.queue.push({name:file?.name||name,url:file?.url,text:i.channel})
-   if(!s.current)void advance(s)
-   return 'Masuk antrean • '+(file?.name||name)
+function persist(s){
+ const ids=[s.current,...s.queue].filter(t=>t?.id).map(t=>t.id)
+ s.db.playback=ids.length||s.db.stay?{ids,channel:s.channel,loop:s.loop,volume:s.volume}:undefined
+ s.save()
+}
+function remoteFailure(s){
+ if(sessions.get(s.guild)!==s)return
+ s.loop='mati'
+ s.current?.text?.send('Node gagal memutar audio. '+(s.failures>=2?'Antrean disimpan. Pemutaran dicoba ulang nanti.':'Melewati lagu.')).catch(()=>{})
+ if(++s.failures>=3){
+   s.db.retryAt=Date.now()+300000
+   persist(s)
+   close(s);return
  }
+ void advance(s,true)
+}
+async function connect(g,c,db,save,queue,prior={}){
+ const base={channel:c.id,guild:g.id,queue,loop:prior.loop??'mati',volume:prior.volume??0.6,db,save,votes:new Set(),history:[],sequence:0,failures:0,autoplay:false}
+ if(lava.online()&&queue.every(lava.allowed)){
+   let remote
+   try{remote=await lava.join(g,c)}catch{return}
+   const s={...base,remote}
+   sessions.set(g.id,s)
+   lava.bindRemote(s,failed=>{
+     if(failed)return remoteFailure(s)
+     s.failures=0
+     void advance(s)
+   },()=>close(s))
+   void advance(s)
+   return s
+ }
+ const conn=joinVoiceChannel({guildId:g.id,channelId:c.id,adapterCreator:g.voiceAdapterCreator,selfDeaf:true})
+ const player=createAudioPlayer()
+ const s={...base,conn,player}
+ sessions.set(g.id,s)
+ conn.on('error',()=>close(s))
+ conn.on(Status.Disconnected,()=>close(s))
+ player.on(Audio.Idle,old=>{
+   if(s.manual)return
+   if(old.status===Audio.Buffering||s.skip)s.failures++
+   void advance(s,s.skip||old.status===Audio.Buffering)
+ })
+ player.on('error',()=>{s.loop='mati';s.skip=true})
+ conn.subscribe(player)
+ try{await entersState(conn,Status.Ready,20000)}catch{close(s);return}
+ if(sessions.get(g.id)!==s)return
+ void advance(s)
+ return s
+}
+export async function restore(g,db,save){
+ const p=db.playback
+ if(!p||sessions.has(g.id)||db.retryAt>Date.now())return
+ const c=g.channels.cache.get(p.channel)
+ if(c?.type!==2||!db.stay&&!c.members.some(m=>!m.user.bot))return
+ const tracks=p.ids.map(lookup).filter(Boolean).map(t=>({...t}))
+ if(p.ids.length&&!tracks.length)return
+ await connect(g,c,db,save,tracks,p)
+}
+function personal(i,db,save,s,k){
+ const o=i.options,action=k==='favorit'?'toggle':o.getString('aksi')
+ const name=(k==='favorit'?'favorit':o.getString('nama')?.trim()||'favorit').toLowerCase()
+ const lists=db.lists?.[i.user.id]||[]
+ if(action==='daftar')return lists.map(l=>l.name+' ('+l.ids.length+')').join('\n')||'Belum ada playlist.'
+ let list=lists.find(l=>l.name===name)
+ if(action==='tambah'||action==='toggle'){
+   const id=s?.current?.id
+   if(!id)return 'Putar lagu katalog online terlebih dahulu.'
+   if(!list){
+     if(lists.length>=20)return 'Maksimal 20 playlist.'
+     list={name,ids:[]}
+     lists.push(list)
+     db.lists??={}
+     db.lists[i.user.id]=lists
+   }
+   if(list.ids.includes(id)){
+     if(action!=='toggle')return 'Lagu sudah tersimpan.'
+     list.ids.splice(list.ids.indexOf(id),1)
+     if(!list.ids.length)lists.splice(lists.indexOf(list),1)
+     save();return 'Dihapus dari favorit.'
+   }
+   if(list.ids.length>=50)return 'Playlist penuh.'
+   list.ids.push(id);save();return 'Disimpan di '+name
+ }
+ if(!list)return 'Playlist tidak ditemukan.'
+ if(action==='lihat')return list.ids.map((id,n)=>(n+1)+'. '+(lookup(id)?.name||'Tidak tersedia').slice(0,34)).join('\n')||'Playlist kosong.'
+ if(action==='hapus'){
+   const n=o.getInteger('nomor')
+   if(!n||!list.ids.splice(n-1,1).length)return 'Masukkan nomor lagu yang valid.'
+   if(!list.ids.length)lists.splice(lists.indexOf(list),1)
+   save();return 'Lagu dihapus.'
+ }
+ const tracks=list.ids.map(lookup).filter(Boolean)
+ return tracks.length?tracks:'Tidak ada lagu tersedia.'
+}
+export async function music(i,db,save,k=i.commandName){
+ const g=i.guild,c=i.member.voice.channel,o=i.options
+ if(k==='play'&&o.getString('judul')){
+   if(o.getAttachment('file')||o.getString('koleksi'))return 'Pilih satu opsi saja.'
+   return lava.youtubeSearch(o.getString('judul'))
+ }
+ let s=sessions.get(g.id)
+ const admin=i.member.permissions.has('ManageGuild')
+ const dj=admin||!!db.dj&&i.member.roles.cache.has(db.dj)
+ if(k==='dj'){
+   if(!admin)return 'Butuh izin Kelola Server.'
+   const role=o.getRole('role')
+   if(role?.id===g.id||role?.managed)return 'Pilih role komunitas.'
+   db.dj=role?.id;save();return role?'DJ • '+role.name:'Pembatasan DJ mati.'
+ }
+ if(k==='playlist'&&['lihat','hapus','daftar'].includes(o.getString('aksi')))return personal(i,db,save,s,k)
+ if(!c||c.type!==2||s&&c.id!==s.channel)return 'Masuk ke voice channel yang sama dengan Kolega.'
+ if(k==='stay'){
+   if(!admin)return 'Butuh izin Kelola Server.'
+   const on=o.getString('mode')==='aktif'
+   if(on&&!s)return 'Mulai /play terlebih dahulu.'
+   if(!on&&!s&&db.playback&&!db.playback.ids.length)delete db.playback
+   db.stay=on
+   if(s){
+     if(on)clearTimeout(s.timer)
+     persist(s)
+     if(!on&&!s.current)close(s)
+   }
+   else save()
+   return '24/7 • '+o.getString('mode')
+ }
+ if(k==='favorit'||k==='playlist'&&o.getString('aksi')==='tambah')return personal(i,db,save,s,k)
+ if(k==='play'||k==='playlist'){
+   let batch
+   if(k==='playlist'){
+     batch=personal(i,db,save,s,k)
+     if(typeof batch==='string')return batch
+   }else{
+     const file=o.getAttachment('file'),name=o.getString('koleksi')
+     if(!!file===!!name)return 'Pilih judul, file, atau koleksi.'
+     if(file&&(!audio.test(file.name)||file.size>50*1024*1024||new URL(file.url).origin!=='https://cdn.discordapp.com'))return 'Pilih file audio Discord hingga 50 MB.'
+     const track=file?{name:file.name,url:file.url}:resolve(name)
+     if(!track)return 'Tidak ditemukan. Periksa katalog online atau coba judul lain.'
+     batch=[track]
+   }
+   if((s?.queue.length||0)+batch.length>50)return 'Antrean penuh.'
+   if(s?.remote&&!batch.every(lava.allowed))return 'Sumber privat harus diputar di Altare. Hentikan sesi Lavalink dahulu.'
+   const queue=batch.map(t=>({...t,text:i.channel,requested:i.member.displayName||i.user.username}))
+   const label=batch.length===1?batch[0].name:batch.length+' lagu'
+   if(!s){
+     delete db.retryAt
+     if(!await connect(g,c,db,save,queue))return 'Gagal tersambung. Cek izin Connect, Speak dan UDP.'
+   }else{
+     s.queue.push(...queue)
+     if(!s.current)void advance(s)
+     else persist(s)
+   }
+   return 'Masuk antrean • '+label
+ }
+ if(db.dj&&!dj&&!['skip','nowplaying','queue','history'].includes(k))return 'Kontrol ini khusus DJ.'
+ if(k==='efek'){db.effect=o.getString('mode');save();return 'Efek mulai lagu berikutnya • '+db.effect}
+ if(k==='stop'){
+   if(!s&&db.playback?.channel!==c.id)return 'Tidak ada sesi di channel ini.'
+   if(s)finish(s)
+   else{db.stay=false;delete db.playback;save()}
+   return 'Pemutar berhenti.'
+ }
+ if(k==='history'&&s)return s.history.slice(-12).reverse().map(t=>t.name).join('\n')||'Riwayat kosong.'
  if(!s?.current)return 'Tidak ada audio yang diputar.'
+ if(k==='autoplay'){
+   if(o.getString('mode')==='aktif'&&!library().length)return 'Autoplay memerlukan pustaka audio berizin.'
+   s.autoplay=o.getString('mode')==='aktif';return 'Autoplay • '+o.getString('mode')}
+ if(k==='sleep'){
+   clearTimeout(s.sleep)
+   const minutes=o.getInteger('menit')
+   if(minutes)s.sleep=setTimeout(()=>finish(s),60000*minutes)
+   return minutes?'Berhenti dalam '+minutes+' menit.':'Timer dibatalkan.'
+ }
+ if(k==='seek'){
+   if(!s.remote||!s.current.seekable)return 'Audio ini tidak mendukung seek.'
+   const sec=o.getInteger('detik')
+   if(sec>=s.current.duration)return 'Posisi melebihi durasi.'
+   await s.remote.update({position:sec*1000,paused:s.paused})
+   return 'Posisi • '+sec+' detik'
+ }
+ if(k==='skip'&&!dj){
+   const needed=vote(s.votes,[...c.members.values()],i.user.id)
+   if(s.votes.size<needed)return 'Vote skip • '+s.votes.size+'/'+needed
+ }
  if(k==='nowplaying'||k==='queue'){
    const lines=['▶ '+s.current.name+' • '+Math.round(s.volume*100)+'% • loop '+s.loop]
    if(k==='queue')lines.push(...s.queue.map((t,n)=>(n+1)+'. '+t.name))
    return lines.join('\n').slice(0,1950)
  }
- if(k==='stop')close(s)
- if(k==='skip'){s.skip=true;if(!s.player.stop(true))void advance(s,true)}
+ if(['skip','previous','replay'].includes(k)){
+   if(k==='previous'&&(!s.history.length||s.queue.length>=50))return 'Riwayat kosong atau antrean penuh.'
+   if(s.remote){
+     s.ref=null
+     s.abort?.abort()
+     await s.remote.stopTrack().catch(()=>{})
+   }else{
+     s.abort?.abort()
+     s.manual=true
+     s.player.stop(true)
+     s.manual=false
+   }
+   if(k==='previous')s.queue.unshift(s.current)
+   void advance(s,true,k==='previous'?s.history.pop():k==='replay'?s.current:null)
+   return 'Berhasil • '+k
+ }
+ if(s.remote&&['pause','resume','volume'].includes(k)){
+   if(!s.started)return 'Tunggu audio mulai.'
+   if(k==='volume'){
+     const volume=o.getInteger('persen')
+     await s.remote.update({volume,paused:s.paused})
+     s.volume=volume/100;persist(s)
+   }else{
+     await s.remote.setPaused(k==='pause')
+     s.paused=k==='pause'
+   }
+   return 'Berhasil • '+k
+ }
  if(k==='pause'&&!s.player.pause())return 'Audio belum bisa dijeda.'
  if(k==='resume'&&!s.player.unpause())return 'Audio tidak sedang dijeda.'
  if(k==='volume'){s.volume=o.getInteger('persen')/100;s.player.state.resource?.volume?.setVolume(s.volume)}
@@ -98,5 +322,6 @@ export async function music(i){
    const j=Math.floor(Math.random()*(n+1))
    ;[s.queue[n],s.queue[j]]=[s.queue[j],s.queue[n]]
  }
+ persist(s)
  return 'Berhasil • '+k
 }

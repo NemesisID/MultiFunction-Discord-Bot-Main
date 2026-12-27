@@ -6,10 +6,10 @@ Repository ini menjalankan musik, promo regional, ruang sementara dan reaction r
 
 1. Gunakan aplikasi khusus di https://discord.com/developers/applications dan Guild Install dengan scope bot serta applications.commands. Pendaftaran ulang menggantikan perintah aplikasi pada cakupan yang dipilih.
 2. Berikan View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, Manage Roles, Manage Channels, Connect, Speak dan Move Members. Tempatkan role Kolega di atas role komunitas yang boleh dipilih. Tidak perlu Administrator atau Message Content.
-3. Gunakan template Node.js 24.17+ di Altare. Hubungkan repo ini atau unggah isinya dengan index.js dan package.json di root. Pasang dependensi via npm install --include=optional. Gunakan index.js sebagai main file atau npm start. Tes lokal dengan npm test.
+3. Gunakan template Node.js 24.17+ di Altare. Hubungkan repo ini atau unggah isinya dengan index.js dan package.json di root. Pasang dependensi via npm ci --include=optional. Gunakan index.js sebagai main file atau npm start. Tes lokal dengan npm test.
 4. Masukkan pengaturan privat sesuai .env.example di panel atau file .env. DISCORD_TOKEN dari menu Bot, ITAD_KEY dari https://isthereanydeal.com/apps/ dan GUILD_ID dari Copy Server ID untuk uji satu server. Kosongkan GUILD_ID untuk global.
 5. Untuk /dashboard, gunakan PUBLIC_URL HTTPS dan BRIDGE_SECRET 64 karakter hex yang sama dengan VPS. Tanpa kedua nilai itu, slash command lain tetap berfungsi. Lihat log Kolega online, Slash command terdaftar dan Terhubung ke dashboard VPS.
-6. Cadangkan data/kolega.json dan music/ sebelum update. Simpan di penyimpanan persisten. Jangan commit folder data, musik atau file .env. Jalankan satu instance bot saja.
+6. Cadangkan data/kolega.json sebelum update. Simpan di penyimpanan persisten. Jangan commit folder data, musik atau file .env. Jalankan satu instance bot saja.
 
 ## Reaction role
 
@@ -29,9 +29,49 @@ Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah dit
 ## Fitur lain
 
 - /voice setup lobi:Lobi panel:#kontrol dengan lobi voice permanen dalam kategori.
-- /play file untuk audio unggahan atau /play judul untuk koleksi music/ yang berhak diputar. Butuh FFmpeg serta UDP keluar.
+- /play judul mencari tautan YouTube Music melalui Lavalink. /play file menerima unggahan sementara. Butuh FFmpeg serta UDP keluar.
 - /promo cari judul:Hades region:ID atau US. /promo atur untuk satu aturan notifikasi per server.
 - /dashboard untuk tautan pribadi sekali pakai. Panel Auto Role juga tersedia di sana.
+
+## Musik online
+
+/search judul:piano dan /play judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
+
+Tanpa LAVALINK_URL, pencarian memakai API HTTPS publik TriniumHost. Teks yang diketik dikirim kepada operator luar tanpa token Discord. PUBLIC_MUSIC_SEARCH=false mematikan opsi ini. Bila LAVALINK_URL disetel, pencarian hanya memakai node pilihan tersebut. Konfigurasi VPS audio HTTP bawaan tidak menyertakan sumber pencarian YouTube Music. Untuk memakai pencarian publik sambil menjalankan voice di Altare, kosongkan LAVALINK_URL.
+
+Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dihubungkan. Berikan Attach Files dan Embed Links untuk banner dan panel. /nowplaying menampilkan status pemutar voice. Entri lama dari indeks bawaan sudah tidak tersedia. Tidak perlu memperbarui daftar lagu untuk pencarian YouTube Music.
+
+### Pilihan mesin audio
+
+- Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di Altare. Pemutaran lokal tetap mengambil lagu dari internet. Server VPS tidak menjalankan proses audio.
+- Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari Altare, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di Altare jika menerima penggunaan operator pihak ketiga.
+
+    LAVALINK_URL=https://lavalink-v4.triniumhost.com
+    LAVALINK_PASSWORD=free
+
+- Shoukaku 4.3.0 menggunakan HTTPS dan WSS. Gunakan Lavalink 4.2+ dengan DAVE dan dukungan HTTP. Operator memproses URL lagu, ID server, ID channel dan data autentikasi sesi voice Discord. Jangan berikan DISCORD_TOKEN, BRIDGE_SECRET atau kata sandi lain ke operator. Jika Anda memerlukan kontrol penuh, gunakan node privat sesuai panduan VPS. Gunakan salah satu node pada satu waktu.
+- Unggahan Discord selalu memakai jalur Altare. Katalog kustom juga tetap di Altare kecuali LAVALINK_PRIVATE_CATALOG=true, khusus untuk node privat tepercaya. Jika sesi publik sedang berjalan, gunakan /stop sebelum memutar unggahan. Tidak ada penerusan URL bebas dari chat.
+- Saat node terputus, pemulihan memeriksa antrean tersimpan setiap menit. Sesi baru memilih mesin yang tersedia, dimulai dari awal lagu. Perintah /seek detik:30 hanya berlaku untuk trek yang bisa dicari posisinya di Lavalink. Durasi mungkin tidak diketahui sampai node membaca berkas. Jika node gagal memuat tiga lagu berturut-turut, percobaan berikutnya ditunda lima menit.
+- /previous, /history, /replay, /sleep menit:30 (0 membatalkan), /autoplay mode:aktif. Autoplay memprioritaskan artis yang sama lalu memilih trek lain dari pustaka berizin di luar sepuluh lagu terakhir. Riwayat, timer dan autoplay hanya berlaku untuk sesi berjalan. Efek bass, vokal dan treble memakai filter sesuai mesin.
+
+### Katalog tambahan opsional
+
+Isi MUSIC_CATALOG_URL di Altare dengan URL HTTPS katalog JSON yang Anda kelola, misalnya https://audio.example.org/katalog.json. Hanya gunakan audio yang Anda miliki atau berizin untuk diputar di server. Katalog ini dipakai bersama oleh semua server bot. Jangan masukkan token ke nama lagu.
+
+```json
+[
+  {"id":"pagi-01","title":"Pagi","artist":"Eka","album":"Kota","duration":180,"url":"audio/pagi.ogg"}
+]
+```
+
+Contoh ini hanya menunjukkan format. Sediakan berkas audio langsung pada origin HTTPS yang sama, tanpa redirect. Durasi dalam detik. ID unik dan stabil terdiri dari huruf ASCII, angka, tanda hubung atau garis bawah, maksimal 64 karakter. Katalog maksimal 5000 lagu dan 4 MB, diperbarui tiap 5 menit. Jika pembaruan gagal, bot mempertahankan salinan di memori. Tanpa pustaka ini, pemutaran voice terbatas pada unggahan.
+
+- /play koleksi:pagi atau pilih saran. Kata kunci bisa menggabungkan judul, artis dan album. Tanpa pilihan spesifik, hasil pertama diputar. Tombol /play dan /nowplaying mengontrol lagu aktif di channel bot.
+- /favorit menambah atau melepas lagu aktif. /playlist aksi:tambah nama:Kerja menyimpan lagu aktif. Gunakan daftar, lihat, putar, atau hapus dengan nomor lagu. Nama bawaan favorit. Maksimal 20 playlist per anggota per server, 50 lagu per playlist.
+- /dj role:@DJ membatasi kontrol ke DJ dan pengelola server. /dj tanpa role membuka kembali kontrol. Anggota lain bisa meminta lagu dan melakukan /skip dengan suara lebih dari setengah pendengar manusia.
+- /stay mode:aktif saat bot terhubung menjaga koneksi 24/7. /stop menghapus antrean dan mematikan mode ini. Tanpa 24/7 bot keluar saat channel kosong atau setelah 60 detik tanpa lagu.
+- Saat restart, lagu katalog aktif dimulai dari awal lalu antrean dilanjutkan jika ada pendengar atau mode 24/7 aktif. Pemeriksaan ulang tiap menit. Unggahan sementara tidak disimpan. Permintaan baru saat bot belum terhubung memulai antrean baru.
+- /efek mode:bass, vokal, treble atau normal diterapkan mulai lagu berikutnya oleh mesin yang dipakai.
 
 ## Pindah ke GitHub
 

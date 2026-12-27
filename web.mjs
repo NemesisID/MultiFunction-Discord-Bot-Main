@@ -16,7 +16,7 @@ export function link(i){
 }
 export function parse(guild,member,{command,action,values={}}){
  const schema=commands.find(c=>c.name===command)
- if(!schema||['bantuan','dashboard'].includes(command))throw Error('Perintah tidak valid')
+ if(!schema||['bantuan','dashboard','search'].includes(command))throw Error('Perintah tidak valid')
  const sub=schema.options.some(o=>o.type===1)
  const options=sub?schema.options.find(o=>o.name===action)?.options:schema.options
  if(!options)throw Error('Aksi tidak valid')
@@ -74,7 +74,7 @@ export function dashboard({client,read,run}){
      }else if(data.command){
        result=await run(parse(guild,member,data),data)
      }
-     send(200,{access,result,...read(guild,member)})
+     send(200,{access,result,...await read(guild,member,data)})
    }catch(e){
      console.error('Dashboard',e.name,e.code||'')
      send(400,{error:/^(Isi |Periksa |Admin perlu|Toko tidak|IsThereAnyDeal|ID anggota)/.test(e.message)?e.message:'Gagal memproses. Cek input, izin dan log Altare.'})

@@ -1,0 +1,120 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {EventEmitter} from 'node:events'
+import {Shoukaku} from 'shoukaku'
+import {refresh,library,resolve} from './catalog.mjs'
+import {searchPanel,choose,playerPanel} from './panel.mjs'
+import {configure,allowed,youtubeSearch} from './lavalink.mjs'
+import {music,status,startAudio} from './music.mjs'
+
+test('Judul mencari metadata di Lavalink tanpa sumber lokal atau pemutaran',async t=>{
+ assert.equal(library().length,0)
+ const data=Array.from({length:30},(_,i)=>({encoded:'never return',info:{identifier:String(i).padStart(11,'0'),title:'Judul '+i,author:'Piano',uri:'https://invalid.example/'}}))
+ const request=t.mock.method(globalThis,'fetch',async url=>{
+   assert.equal(url.searchParams.get('identifier'),'ytmsearch:piano')
+   return Response.json({loadType:'search',data:[{info:{identifier:'bad'}},...data,data[0]]})
+ })
+ const i={guildId:'g',guild:{id:'g'},user:{id:'a'},member:{voice:{}},options:{getString:n=>n==='judul'?'piano':null,getAttachment:()=>null}}
+ const result=await music(i,{},()=>{},'play')
+ assert.equal(request.mock.callCount(),1)
+ assert.equal(result.hits.length,25)
+ assert.deepEqual(Object.keys(result.hits[0]),['name','artist','url'])
+ assert.equal(status('g'),undefined)
+ const view=searchPanel(i,result)
+ assert.equal(view.components[0].components[0].url,'https://music.youtube.com/watch?v=00000000000')
+ const artists=choose({...i,customId:view.components[1].components[1].custom_id}).page
+ assert.match(artists.embeds[0].title,/ARTIS/)
+ const byArtist=choose({...i,customId:artists.components[0].components[0].custom_id}).page
+ assert.match(byArtist.embeds[0].title,/LAGU/)
+ const customId=view.components[1].components[3].custom_id
+ const page=choose({...i,customId}).page
+ assert.match(page.embeds[0].footer.text,/Halaman 2/)
+ assert.ok(choose({...i,customId,user:{id:'b'}}).error)
+ assert.equal(page.components[0].components[0].url,result.hits[5].url)
+})
+test('Kegagalan node menghasilkan tautan resmi saja',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('offline')})
+ const r=await youtubeSearch('piano & jazz')
+ assert.deepEqual(r.hits,[])
+ assert.equal(r.url,'https://music.youtube.com/search?q=piano%20%26%20jazz')
+ assert.match(r.notice,/gagal/)
+})
+test('Node wajib HTTPS. Unggahan tidak dikirim ke Lavalink',()=>{
+ for(const url of ['http://example.org','https://a:b@host','https://host/test']){
+   assert.throws(()=>configure(null,null,{LAVALINK_URL:url,LAVALINK_PASSWORD:'test'}))
+ }
+ assert.equal(allowed({url:'https://cdn.discordapp.com/file.mp3'}),false)
+})
+test('Sesi Lavalink, kontrol, filter, antrean dan peristiwa terlambat',async t=>{
+ process.env.LAVALINK_PRIVATE_CATALOG='true'
+ const rows=['Midnight Cruiser','Space Echo','Sunrise'].map((title,id)=>({id:String(id),title,url:id+'.ogg',duration:90}))
+ t.mock.method(globalThis,'fetch',async()=>Response.json(rows))
+ assert.ok(await refresh('https://audio.example.org/catalog.json'))
+ const events=[]
+ const node={rest:{async resolve(url){
+   if(url==='ytmsearch:Space Echo')return {loadType:'empty'}
+   if(!url.startsWith('https://audio.example.org/'))throw Error('unexpected provider')
+   return {loadType:'track',data:{encoded:'abc',info:{length:90000,isSeekable:true}}}
+ }}}
+ const remote=Object.assign(new EventEmitter(),{
+   node,position:15000,
+   async playTrack(body){events.push(body);this.emit('start',body)},
+   async stopTrack(){},async setPaused(value){this.paused=value},
+   async update(body){Object.assign(this,body)}
+ })
+ const proto=Shoukaku.prototype
+ t.mock.method(proto,'getIdealNode',()=>node)
+ t.mock.method(proto,'joinVoiceChannel',async()=>remote)
+ const leave=t.mock.method(proto,'leaveVoiceChannel',async()=>{})
+ process.env.LAVALINK_URL='https://node.invalid'
+ process.env.LAVALINK_PASSWORD='fake'
+ startAudio(new EventEmitter())
+ assert.deepEqual((await youtubeSearch('Space Echo')).hits,[])
+ const channel={type:2,id:'voice'}
+ const i={user:{id:'1'},member:{permissions:{has:()=>true},voice:{channel}},guild:{id:'g',shardId:0}}
+ const db={}
+ const run=async(k,opts={})=>{
+   i.options={getAttachment:()=>null,getString:n=>opts[n],getInteger:n=>opts[n]}
+   const r=await music(i,db,()=>{},k)
+   await new Promise(done=>setImmediate(done))
+   return r
+ }
+ await run('efek',{mode:'bass'})
+ await run('play',{koleksi:'Midnight Cruiser'})
+ assert.equal(status('g').engine,'Lavalink')
+ assert.equal(status('g').state,'playing')
+ assert.ok(events[0].filters.equalizer.length)
+ assert.equal(playerPanel(status('g')).components.length,2)
+ await run('pause')
+ await run('volume',{persen:45})
+ assert.equal(remote.paused,true)
+ await run('resume')
+ await run('seek',{detik:30})
+ assert.equal(status('g').elapsed,30)
+ await run('play',{koleksi:'space echo'})
+ await run('skip')
+ remote.emit('end',{...events[0],reason:'finished'})
+ assert.match(status('g').playing,/Space Echo/)
+ await run('previous')
+ assert.match(status('g').playing,/Midnight Cruiser/)
+ await run('replay')
+ assert.equal(status('g').queue.length,1)
+ remote.emit('end',{...events.at(-1),reason:'finished'})
+ await new Promise(done=>setImmediate(done))
+ assert.match(status('g').playing,/Space Echo/)
+ await run('autoplay',{mode:'aktif'})
+ remote.emit('end',{...events.at(-1),reason:'finished'})
+ await new Promise(done=>setImmediate(done))
+ assert.equal(status('g').requested,'Autoplay')
+ await run('stop')
+ assert.equal(leave.mock.callCount(),1)
+ assert.equal(status('g'),undefined)
+ assert.equal(db.playback,undefined)
+ remote.removeAllListeners()
+ await run('play',{koleksi:'Space Echo'})
+ remote.emit('closed',{code:4006})
+ assert.equal(status('g'),undefined)
+ assert.deepEqual(db.playback.ids,[resolve('Space Echo').id])
+ await run('stop')
+ assert.equal(db.playback,undefined)
+})
