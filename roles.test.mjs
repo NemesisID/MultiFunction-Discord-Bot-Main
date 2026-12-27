@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {configure,react,allowed,emojiKey} from './roles.mjs'
+import * as panel from './roles.mjs'
 function fixture(){
  const perms={has:()=>true}
  const role={id:'r',name:'Gaming',editable:true,permissions:{has:()=>false}}
@@ -73,4 +74,46 @@ test('emoji kustom cocok dari ID mentah setelah pesan tidak di cache',async()=>{
  f.event.emoji={id:'123456789012345678',name:'renamed'}
  await f.run(true);await f.run(false)
  assert.deepEqual(f.calls,['+','-'])
+})
+test('izin ditolak Discord muncul di daftar admin tanpa mencatat role sebagai diberikan',async()=>{
+ const f=fixture();await f.setup()
+ f.member.roles.add=async()=>{throw Object.assign(Error('Missing Permissions'),{code:50013})}
+ await f.run(true)
+ const list=await configure(f.i,'daftar',f.s,()=>{})
+ assert.match(list,/50013.*Manage Roles/)
+ assert.deepEqual(f.s.rules[0].granted,[])
+})
+test('perubahan yang belum terlihat saat anggota dibaca ulang tidak dilaporkan sukses',async()=>{
+ const f=fixture();await f.setup()
+ f.member.roles.add=async()=>{}
+ await f.run(true)
+ assert.match(await configure(f.i,'daftar',f.s,()=>{}),/belum terkonfirmasi/)
+ assert.deepEqual(f.s.rules[0].granted,[])
+ f.roles.add('r')
+ await f.run(false)
+ assert.ok(f.roles.has('r'))
+})
+test('panel mengecek reaksi aktif pemanggil dan memulihkan event yang terlewat',async()=>{
+ const f=fixture()
+ const channel=f.i.options.getChannel(),msg=await channel.messages.fetch()
+ let body
+ channel.send=async payload=>{body=payload;return msg}
+ await f.setup()
+ assert.equal(body.components?.[0].components[0].custom_id,'role:check')
+ const id='123456789012345678'
+ const users=new Map([[id,{id,bot:false}]])
+ msg.author={id:'bot'}
+ msg.reactions={cache:[{emoji:f.event.emoji,users:{fetch:async()=>users}}]}
+ const i={guild:f.i.guild,channel,channelId:channel.id,message:msg,user:{id},values:['r']}
+ const check=()=>panel.checkOwnRole(i,f.s,()=>{})
+ assert.match(await check(),/diberikan/)
+ assert.deepEqual(f.s.rules[0].granted,[id])
+ await check()
+ users.clear()
+ assert.match(await check(),/dicabut/)
+ f.roles.add('r')
+ await check()
+ assert.deepEqual(f.calls,['+','-'])
+ i.message={id:'other'}
+ assert.match(await check(),/kedaluwarsa/)
 })

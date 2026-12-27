@@ -77,7 +77,7 @@ export function dashboard({client,read,run}){
      send(200,{access,result,...await read(guild,member,data)})
    }catch(e){
      console.error('Dashboard',e.name,e.code||'')
-     send(400,{error:/^(Isi |Periksa |Admin perlu|Toko tidak|IsThereAnyDeal|ID anggota)/.test(e.message)?e.message:'Gagal memproses. Cek input, izin dan log Altare.'})
+     send(400,{error:/^(Isi |Periksa |Admin perlu|Toko tidak|IsThereAnyDeal|ID anggota)/.test(e.message)?e.message:'Gagal memproses. Cek input, izin dan log bot di VPS.'})
    }
  })
 }

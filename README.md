@@ -1,6 +1,6 @@
-# Kolega • Bot Discord untuk Altare
+# Kolega • Bot Discord untuk VPS
 
-**[Panduan deployment di Altare](DEPLOY.md)** · [Pasang dashboard VPS lebih dahulu](https://github.com/NemesisID/MultiFunction-Discord-Bot-Dashboard/blob/main/DEPLOY.md)
+**[Panduan deployment di VPS](DEPLOY.md)** · [Pasang dashboard VPS lebih dahulu](https://github.com/NemesisID/MultiFunction-Discord-Bot-Dashboard/blob/main/DEPLOY.md)
 
 Repository ini menjalankan musik, promo regional, ruang sementara dan reaction role. Dashboard terpisah di kolega-vps. Keduanya terhubung melalui WSS.
 
@@ -8,9 +8,9 @@ Repository ini menjalankan musik, promo regional, ruang sementara dan reaction r
 
 1. Gunakan aplikasi khusus di https://discord.com/developers/applications dan Guild Install dengan scope bot serta applications.commands. Pendaftaran ulang menggantikan perintah aplikasi pada cakupan yang dipilih.
 2. Berikan View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, Manage Roles, Manage Channels, Connect, Speak dan Move Members. Tempatkan role Kolega di atas role komunitas yang boleh dipilih. Tidak perlu Administrator atau Message Content.
-3. Gunakan template Node.js 24.17+ di Altare. Hubungkan repo ini atau unggah isinya dengan index.js dan package.json di root. Pasang dependensi via npm ci --include=optional. Gunakan index.js sebagai main file atau npm start. Tes lokal dengan npm test.
-4. Masukkan pengaturan privat sesuai .env.example di panel atau file .env. DISCORD_TOKEN dari menu Bot, ITAD_KEY kosong untuk RSS resmi dan GUILD_ID dari Copy Server ID untuk uji satu server. Kosongkan GUILD_ID untuk global.
-5. Untuk /dashboard, gunakan PUBLIC_URL HTTPS dan BRIDGE_SECRET 64 karakter hex yang sama dengan VPS. Tanpa kedua nilai itu, slash command lain tetap berfungsi. Lihat log Kolega online, Slash command terdaftar dan Terhubung ke dashboard VPS.
+3. Gunakan Node.js 24.17+ dan FFmpeg di VPS. Jalankan perintah dari root repo. Pasang dependensi via npm ci --include=optional. Gunakan index.js sebagai main file atau npm start. Tes lokal dengan npm test.
+4. Masukkan pengaturan privat sesuai .env.example di lingkungan proses bot atau file .env. DISCORD_TOKEN dari menu Bot, ITAD_KEY kosong untuk RSS resmi dan GUILD_ID dari Copy Server ID untuk uji satu server. Kosongkan GUILD_ID untuk global.
+5. Untuk /dashboard, gunakan PUBLIC_URL HTTPS dan BRIDGE_SECRET 64 karakter hex yang sama dengan dashboard. Tanpa kedua nilai itu, slash command lain tetap berfungsi. Lihat log Kolega online, Slash command terdaftar dan Terhubung ke dashboard VPS.
 6. Cadangkan data/kolega.json sebelum update. Simpan di penyimpanan persisten. Jangan commit folder data, musik atau file .env. Jalankan satu instance bot saja.
 
 ## Reaction role
@@ -25,7 +25,7 @@ Pengelola perlu Manage Server dan Manage Roles. Pilih role publik biasa yang tid
 
 Kolega menerbitkan satu panel per channel dengan maksimal 20 pilihan. Satu role hanya boleh muncul sekali di server. Emoji Unicode dan emoji dari server sendiri didukung. Format teks emoji kustom misalnya <:game:123456789012345678>. Gunakan ID asli.
 
-Reaksi biasa menambahkan role. Melepas reaksi mencabut role yang dicatat sebagai pemberian bot. Role yang sudah ada sebelum reaksi dipertahankan. Jika admin mencabut lalu memberikan kembali role yang sama, bot tidak bisa membedakan asal pemberian ulang. Gunakan role khusus untuk panel.
+Reaksi biasa menambahkan role. Jika hasilnya belum muncul, biarkan reaksi aktif lalu pilih role pada menu **Periksa dan sinkronkan role saya**. Kolega mengecek reaksi akun pemanggil dan membaca ulang profil dari Discord. Pengelola bisa melihat hasil terakhir lewat /autorole daftar atau panel Auto Role. Gunakan /autorole sinkron untuk memperbarui panel lama. Melepas reaksi mencabut role yang dicatat sebagai pemberian bot. Role yang sudah ada sebelum reaksi dipertahankan. Jika admin mencabut lalu memberikan kembali role yang sama, bot tidak bisa membedakan asal pemberian ulang. Gunakan role khusus untuk panel.
 
 Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah diterima. Gunakan /autorole sinkron setelah gangguan atau penghapusan reaksi massal. Perintah ini membaca reaksi biasa, mengabaikan Super Reaction dan memulihkan emoji panel. Uji dengan akun anggota biasa.
 
@@ -40,7 +40,7 @@ Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah dit
 
 /search judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
 
-Tanpa LAVALINK_URL, pencarian memakai API HTTPS publik TriniumHost. Teks yang diketik dikirim kepada operator luar tanpa token Discord. PUBLIC_MUSIC_SEARCH=false mematikan opsi ini. Bila LAVALINK_URL disetel, pencarian hanya memakai node pilihan tersebut. Konfigurasi VPS audio HTTP bawaan tidak menyertakan sumber pencarian YouTube Music. Untuk memakai pencarian publik sambil menjalankan voice di Altare, kosongkan LAVALINK_URL.
+Tanpa LAVALINK_URL, pencarian memakai API HTTPS publik TriniumHost. Teks yang diketik dikirim kepada operator luar tanpa token Discord. PUBLIC_MUSIC_SEARCH=false mematikan opsi ini. Bila LAVALINK_URL disetel, pencarian hanya memakai node pilihan tersebut. Konfigurasi VPS audio HTTP bawaan tidak menyertakan sumber pencarian YouTube Music. Untuk memakai pencarian publik sambil menjalankan voice di VPS, kosongkan LAVALINK_URL.
 
 Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dihubungkan. Berikan Embed Links untuk panel dan Attach Files untuk banner. /nowplaying menampilkan status pemutar voice. Entri lama dari indeks bawaan sudah tidak tersedia. Tidak perlu memperbarui daftar lagu untuk pencarian YouTube Music.
 
@@ -49,20 +49,20 @@ Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dih
 - Pilih protokol sesuai origin. LAVALINK_SECURE=true (default) memakai HTTPS/WSS. LAVALINK_SECURE=false memerlukan URL http://host:2333 dan memakai HTTP/WS. Koneksi tanpa TLS mengirim sandi dan data sesi voice tanpa enkripsi. Gunakan jaringan privat atau reverse proxy TLS untuk koneksi antarhost. Tidak ada penurunan otomatis dari HTTPS ke HTTP.
 - Saat startup, variabel panel host didahulukan, lalu .env lokal dan terakhir lavalink.env dari repo produksi. Hindari nilai kosong di panel atau .env jika ingin menggunakan nilai produksi. Simpan DISCORD_TOKEN, BRIDGE_SECRET dan ITAD_KEY di panel host atau .env lokal saja. Jangan bagikan lavalink.env atau riwayat repo kepada pihak lain. Jika akses berubah, rotasi sandi Lavalink.
 - Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik saat konfigurasi node kosong. Node privat harus mendukung pencarian YouTube Music agar hasil metadata muncul.
-- Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di Altare. FFmpeg di Altare membaca unggahan Discord atau pustaka terhubung.
-- Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari Altare, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di Altare jika menerima penggunaan operator pihak ketiga.
+- Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di VPS. FFmpeg di VPS membaca unggahan Discord atau pustaka terhubung.
+- Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari VPS, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di VPS jika menerima penggunaan operator pihak ketiga.
 
     LAVALINK_URL=https://lavalink-v4.triniumhost.com
     LAVALINK_PASSWORD=free
 
 - Gunakan Lavalink 4.2+ dengan DAVE dan dukungan HTTP. Operator memproses URL lagu, ID server, ID channel dan data autentikasi sesi voice Discord. Jangan berikan DISCORD_TOKEN, BRIDGE_SECRET atau kata sandi lain ke operator. Jika Anda memerlukan kontrol penuh, gunakan node privat sesuai panduan VPS. Gunakan salah satu node pada satu waktu.
-- Unggahan Discord selalu memakai jalur Altare. Katalog kustom juga tetap di Altare kecuali LAVALINK_PRIVATE_CATALOG=true, khusus untuk node privat tepercaya. Jika sesi publik sedang berjalan, gunakan /stop sebelum memutar unggahan. Tidak ada penerusan URL bebas dari chat.
+- Unggahan Discord selalu memakai FFmpeg. Katalog kustom juga tetap di VPS kecuali LAVALINK_PRIVATE_CATALOG=true, khusus untuk node privat tepercaya. Jika sesi publik sedang berjalan, gunakan /stop sebelum memutar unggahan. Tidak ada penerusan URL bebas dari chat.
 - Saat node terputus, pemulihan memeriksa antrean tersimpan setiap menit. Sesi baru memilih mesin yang tersedia, dimulai dari awal lagu. Perintah /seek detik:30 hanya berlaku untuk trek yang bisa dicari posisinya di Lavalink. Durasi mungkin tidak diketahui sampai node membaca berkas. Jika node gagal memuat tiga lagu berturut-turut, percobaan berikutnya ditunda lima menit.
 - /previous, /history, /replay, /sleep menit:30 (0 membatalkan), /autoplay mode:aktif. Autoplay memprioritaskan artis yang sama lalu memilih trek lain dari pustaka berizin di luar sepuluh lagu terakhir. Riwayat, timer dan autoplay hanya berlaku untuk sesi berjalan. Efek bass, vokal dan treble memakai filter sesuai mesin.
 
 ### Katalog tambahan opsional
 
-Isi MUSIC_CATALOG_URL di Altare dengan URL HTTPS katalog JSON yang Anda kelola, misalnya https://audio.example.org/katalog.json. Hanya gunakan audio yang Anda miliki atau berizin untuk diputar di server. Katalog ini dipakai bersama oleh semua server bot. Jangan masukkan token ke nama lagu.
+Isi MUSIC_CATALOG_URL di VPS dengan URL HTTPS katalog JSON yang Anda kelola, misalnya https://audio.example.org/katalog.json. Hanya gunakan audio yang Anda miliki atau berizin untuk diputar di server. Katalog ini dipakai bersama oleh semua server bot. Jangan masukkan token ke nama lagu.
 
 ```json
 [
@@ -78,16 +78,3 @@ Contoh ini hanya menunjukkan format. Sediakan berkas audio langsung pada origin 
 - /stay mode:aktif saat bot terhubung menjaga koneksi 24/7. /stop menghapus antrean dan mematikan mode ini. Tanpa 24/7 bot keluar saat channel kosong atau setelah 60 detik tanpa lagu.
 - Saat restart, lagu katalog aktif dimulai dari awal lalu antrean dilanjutkan jika ada pendengar atau mode 24/7 aktif. Pemeriksaan ulang tiap menit. Unggahan sementara tidak disimpan. Permintaan baru saat bot belum terhubung memulai antrean baru.
 - /efek mode:bass, vokal, treble atau normal diterapkan mulai lagu berikutnya oleh mesin yang dipakai.
-
-## Pindah ke GitHub
-
-Ekstrak arsip dan buka terminal pada direktori yang berisi package.json. Buat repo GitHub kosong bernama kolega-altare tanpa README bawaan. Ganti USERNAME dengan akun Anda.
-
-    git init -b main
-    git add .
-    git status --short
-    git commit -m "Kolega bot Altare"
-    git remote add origin https://github.com/USERNAME/kolega-altare.git
-    git push -u origin main
-
-Periksa daftar file sebelum commit. Jika memakai direktori kerja Git yang sudah memiliki commit, cukup tambahkan remote dan push.

@@ -23,7 +23,10 @@ test('/search membuka metadata sedangkan /play memerlukan audio dan voice',async
  i.member.permissions={has:()=>true}
  assert.match(await music(i,{},()=>{},'play'),/Masuk ke voice/)
  i.member.voice.channel={type:2,id:'v'}
- assert.match(await music(i,{},()=>{},'play'),/pustaka audio/)
+ const missing=await music(i,{},()=>{},'play')
+ assert.match(missing,/pustaka audio/)
+ assert.match(missing,/\/play file/)
+ assert.match(missing,/\/search.*tautan/)
  assert.equal(request.mock.callCount(),1)
  i.guild.members={me:{id:'bot'}}
  i.member.voice.channel.permissionsFor=()=>({has:()=>false})

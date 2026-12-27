@@ -8,7 +8,7 @@ import {label,youtubeSearch} from './lavalink.mjs'
 import {playerPanel,searchPanel,choose} from './panel.mjs'
 import {library,refresh,hasLibrary} from './catalog.mjs'
 import {dashboard,link} from './web.mjs'
-import {configure,react,roleView} from './roles.mjs'
+import {configure,react,roleView,checkOwnRole} from './roles.mjs'
 import {voice,joined,reconcile,prompt,panelMenu} from './voice.mjs'
 const client=new Client({intents:[Intent.Guilds,Intent.GuildVoiceStates,Intent.GuildMessages,Intent.GuildMessageReactions,Intent.GuildExpressions??Intent.GuildEmojisAndStickers],allowedMentions:{parse:[]}})
 startAudio(client)
@@ -35,7 +35,7 @@ function card(items,p){
  footer:{text:'IsThereAnyDeal '+(process.env.ITAD_KEY?'API':'RSS')+' • Periksa harga dan kupon saat checkout'},timestamp:new Date().toISOString()}]}
 }
 function settings(p){
- return '<#'+p.channel+'> • '+(p.delivery||'bot')+' • '+p.region+' • '+p.store+' • ≥ '+p.min+'% • tiap '+p.minutes+' menit • '+(p.title||'semua judul')+(p.error?' • Pemeriksaan gagal, cek log Altare.':'')
+ return '<#'+p.channel+'> • '+(p.delivery||'bot')+' • '+p.region+' • '+p.store+' • ≥ '+p.min+'% • tiap '+p.minutes+' menit • '+(p.title||'semua judul')+(p.error?' • Pemeriksaan gagal, cek log bot di VPS.':'')
 }
 async function promo(i,s,admin){
  const o=i.options,k=o.getSubcommand()
@@ -82,6 +82,8 @@ async function notify(g,p,initial){
  }catch(e){console.warn('Notifikasi promo gagal',e.code||e.name);p.error=true}
  save()
 }
+// A voice connection can spend 20 seconds awaiting UDP. Keep role work independent.
+const roleJob=(id,fn)=>serial('roles:'+id,fn)
 client.on(Events.Raw,({t,d})=>{
  if(!d?.guild_id)return
  const s=db[d.guild_id],g=client.guilds.cache.get(d.guild_id)
@@ -89,11 +91,11 @@ client.on(Events.Raw,({t,d})=>{
  if(t==='MESSAGE_REACTION_ADD'||t==='MESSAGE_REACTION_REMOVE'){
    if(d.user_id===client.user.id||d.member?.user?.bot)return
    // A reaction can arrive while the first panel is still being published.
-   if(s.rules?.some(x=>x.message===d.message_id)||jobs.has(g.id)){
-     serial(g.id,()=>react(g,s,d,t==='MESSAGE_REACTION_ADD',save))
+   if(s.rules?.some(x=>x.message===d.message_id)||jobs.has('roles:'+g.id)){
+     roleJob(g.id,()=>react(g,s,d,t==='MESSAGE_REACTION_ADD',save))
    }
  }else if(s.rules?.length&&['MESSAGE_DELETE','MESSAGE_DELETE_BULK','CHANNEL_DELETE','GUILD_ROLE_DELETE'].includes(t)){
-   serial(g.id,()=>{
+   roleJob(g.id,()=>{
      const keep=s.rules.filter(x=>x.message!==d.id&&!d.ids?.includes(x.message)&&x.channel!==d.id&&x.role!==d.role_id)
      if(keep.length!==s.rules.length){s.rules=keep;save()}
    })
@@ -109,6 +111,11 @@ client.on(Events.InteractionCreate,async i=>{
  if(!i.inCachedGuild())return
  try{
    if(i.isAutocomplete())return await i.respond(library(i.options.getFocused()).slice(0,25))
+   if(i.isStringSelectMenu()&&i.customId==='role:check'){
+     await i.deferReply({flags:64})
+     const result=await roleJob(i.guildId,()=>checkOwnRole(i,state(i.guildId),save))
+     return await i.editReply(reply(i,'autorole',result))
+   }
    if(i.isButton()&&i.customId.startsWith('find:')){
      const selected=choose(i)
      if(selected.error)return await i.reply({content:selected.error,flags:64})
@@ -140,8 +147,8 @@ client.on(Events.InteractionCreate,async i=>{
    await i.deferReply(k==='playlist'||k==='favorit'||k==='autorole'||k==='voice'||k==='bantuan'||['atur','mati','status','uji'].includes(action)?{flags:64}:{})
    const s=state(i.guildId),admin=i.memberPermissions.has('ManageGuild')
    let result
-   if(k==='autorole')result=await serial(i.guildId,()=>configure(i,action,s,save))
-   else if(k==='bantuan')result=help
+   if(k==='autorole')result=await roleJob(i.guildId,()=>configure(i,action,s,save))
+   else if(k==='bantuan')result=help(hasLibrary())
    else if(k==='promo')result=await promo(i,s,admin)
    else result=await serial(i.guildId,()=>k==='voice'?voice(i,action,s,save,admin):music(i,state(i.guildId),save))
    await i.editReply(reply(i,k,['play','playlist','nowplaying'].includes(k)?panelResult(i,result):result))
@@ -155,7 +162,7 @@ client.on(Events.InteractionCreate,async i=>{
      50001:'Kolega tidak bisa mengakses channel tujuan. Periksa View Channel dan izin kategori.',
      50013:i.commandName==='autorole'?'Periksa Manage Roles, posisi role Kolega dan izin reaksi di channel panel.':'Izin Kolega di channel tujuan belum cukup. Periksa izin kategori dan channel.'
    }
-   const message=/^(Admin perlu|IsThereAnyDeal|Toko tidak)/.test(e.message)?e.message:details[e.code]||'Permintaan gagal. Periksa izin bot, batas server, dan log Altare.'
+   const message=/^(Admin perlu|IsThereAnyDeal|Toko tidak)/.test(e.message)?e.message:details[e.code]||'Permintaan gagal. Periksa izin bot, batas server, dan log bot di VPS.'
    const error=reply(i,i.commandName||(i.customId?.startsWith('v:')?'voice':'music'),message)
    const body=typeof error==='string'?{content:error}:error
    await (i.deferred?i.editReply(body):i.reply({...body,flags:64})).catch(()=>{})
@@ -198,7 +205,7 @@ client.once(Events.ClientReady,async()=>{
        rooms:channels.filter(c=>s.rooms[c.id]).map(c=>({id:c.id,name:c.name,owner:s.rooms[c.id].owner,limit:c.userLimit,
        members:[...c.members.values()].map(u=>({id:u.id,name:u.displayName}))}))}
    },run(i,d){
-     if(d.command==='autorole')return serial(i.guildId,()=>configure(i,d.action,state(i.guildId),save))
+     if(d.command==='autorole')return roleJob(i.guildId,()=>configure(i,d.action,state(i.guildId),save))
      if(d.command==='promo')return promo(i,state(i.guildId),true)
      return serial(i.guildId,()=>d.command==='voice'?voice(i,d.action,state(i.guildId),save,true):music(i,state(i.guildId),save))
    }})

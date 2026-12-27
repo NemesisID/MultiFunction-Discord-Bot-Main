@@ -17,7 +17,7 @@ export function status(id){
  const s=sessions.get(id)
  if(!s)return
  const state=s.remote?(!s.current?'idle':s.paused?'paused':s.started?'playing':'buffering'):s.player.state.status
- return {engine:s.remote?'Lavalink':'Altare',autoplay:s.autoplay,seekable:!!s.current?.seekable,requested:s.current?.requested,source:s.current?.id?'Katalog':'Unggahan',elapsed:s.remote?(s.started?Math.floor((s.remote.position||0)/1000):0):Math.floor((s.player.state.resource?.playbackDuration||0)/1000),duration:s.current?.duration,channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state}
+ return {engine:s.remote?'Lavalink':'FFmpeg',autoplay:s.autoplay,seekable:!!s.current?.seekable,requested:s.current?.requested,source:s.current?.id?'Katalog':'Unggahan',elapsed:s.remote?(s.started?Math.floor((s.remote.position||0)/1000):0):Math.floor((s.player.state.resource?.playbackDuration||0)/1000),duration:s.current?.duration,channel:s.channel,playing:s.current?.name,queue:s.queue.map(t=>t.name),volume:Math.round(s.volume*100),loop:s.loop,state}
 }
 const audio=/\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i
 function close(s){
@@ -84,7 +84,7 @@ async function advance(s,skip=false,forced){
    const binary=process.env.FFMPEG_PATH||(existsSync(local)?'./'+local:'ffmpeg')
    const p=s.proc=spawn(binary,['-nostdin','-v','error','-protocol_whitelist','pipe','-i','pipe:0','-vn',...(effects[s.db.effect]?['-af',effects[s.db.effect]]:[]),'-ac','2','-ar','48000','-f','s16le','pipe:1'],{stdio:['pipe','pipe','ignore']})
    p.on('error',err=>{
-     if(!abort.signal.aborted)track.text?.send('FFmpeg tidak bisa dijalankan ('+(err.code||'error')+'). Periksa instalasi di Altare.').catch(()=>{})
+     if(!abort.signal.aborted)track.text?.send('FFmpeg tidak bisa dijalankan ('+(err.code||'error')+'). Periksa instalasi di VPS.').catch(()=>{})
      p.stdout.destroy()
    })
    pipeline(input,p.stdin,{signal:abort.signal}).catch(()=>p.kill())
@@ -138,21 +138,21 @@ async function connect(g,c,db,save,queue,prior={}){
  const player=createAudioPlayer()
  const s={...base,conn,player}
  sessions.set(g.id,s)
- conn.on('error',err=>{console.warn('Voice Altare gagal',g.id,c.id,err.code||err.name);close(s)})
+ conn.on('error',err=>{console.warn('Voice FFmpeg gagal',g.id,c.id,err.code||err.name);close(s)})
  conn.on(Status.Disconnected,()=>close(s))
  player.on(Audio.Idle,old=>{
    if(s.manual)return
    if(old.status===Audio.Buffering||s.skip){
      s.failures++
      s.loop='mati'
-     s.current?.text?.send('Gagal membaca audio. Periksa format file dan instalasi FFmpeg di Altare.').catch(()=>{})
+     s.current?.text?.send('Gagal membaca audio. Periksa format file dan instalasi FFmpeg di VPS.').catch(()=>{})
    }
    void advance(s,s.skip||old.status===Audio.Buffering)
  })
  player.on('error',()=>{s.loop='mati';s.skip=true})
  conn.subscribe(player)
  try{await entersState(conn,Status.Ready,20000)}catch{
-   console.warn('Voice Altare belum siap',g.id,c.id,conn.state.status)
+   console.warn('Voice FFmpeg belum siap',g.id,c.id,conn.state.status)
    close(s);return
  }
  if(sessions.get(g.id)!==s)return
@@ -244,12 +244,14 @@ export async function music(i,db,save,k=i.commandName){
      const name=title||collection
      if(file&&(!audio.test(file.name)||file.size>50*1024*1024||new URL(file.url).origin!=='https://cdn.discordapp.com'))return 'Pilih file audio Discord hingga 50 MB.'
      const track=file?{name:file.name,url:file.url}:resolve(name)
-     if(!track)return hasLibrary()?'Judul tidak ditemukan di pustaka audio. Coba saran judul atau /play file.':'Belum ada pustaka audio terhubung. Gunakan /play file untuk memutar unggahan di voice.'
+     if(!track)return hasLibrary()?'Judul tidak ditemukan di pustaka audio. Coba saran judul atau /play file.':
+       (process.env.MUSIC_CATALOG_URL?'Pustaka audio belum berhasil dimuat. Pengelola bisa memeriksa MUSIC_CATALOG_URL di VPS.':'Server ini belum memiliki pustaka audio untuk /play judul.')+
+       '\nGunakan **/play file** untuk memutar unggahan di voice. **/search** hanya menampilkan tautan YouTube Music.'
      batch=[track]
    }
    if(g.members?.me&&!c.permissionsFor(g.members.me)?.has(['ViewChannel','Connect','Speak']))return 'Kolega perlu View Channel, Connect dan Speak di ruang ini.'
    if((s?.queue.length||0)+batch.length>50)return 'Antrean penuh.'
-   if(s?.remote&&!batch.every(lava.allowed))return 'Sumber privat harus diputar di Altare. Hentikan sesi Lavalink dahulu.'
+   if(s?.remote&&!batch.every(lava.allowed))return 'Unggahan diputar melalui FFmpeg. Hentikan sesi Lavalink dengan /stop sebelum memutar file.'
    const queue=batch.map(t=>({...t,text:i.channel,requested:i.member.displayName||i.user.username}))
    const label=batch.length===1?batch[0].name:batch.length+' lagu'
    if(!s){

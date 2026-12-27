@@ -32,7 +32,7 @@ export function configure(client,onLoss,env=process.env){
  setInterval(()=>{if(!manager.nodes.has(node.name))manager.addNode(node)},60000).unref()
 }
 export const online=()=>!!manager?.getIdealNode()
-export const label=()=>!manager?'Altare':online()?'Lavalink':'Lavalink offline'
+export const label=()=>!manager?'FFmpeg':online()?'Lavalink':'Lavalink offline'
 export function allowed(t){
  // Never send signed Discord attachments or arbitrary user URLs to shared nodes.
  return !!t?.id&&process.env.LAVALINK_PRIVATE_CATALOG==='true'

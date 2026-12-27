@@ -25,7 +25,7 @@ export function nextTrack(s,skip=false){
 const cache=new Map()
 async function api(path,params,body){
  const key=process.env.ITAD_KEY
- if(!key)throw Error('Admin perlu mengisi ITAD_KEY di Altare.')
+ if(!key)throw Error('Admin perlu mengisi ITAD_KEY di VPS.')
  const id=JSON.stringify([path,params,body])
  if(cache.get(id)?.until>Date.now())return cache.get(id).data
  const res=await fetch('https://api.isthereanydeal.com/'+path+'?'+new URLSearchParams({...params,key}),{

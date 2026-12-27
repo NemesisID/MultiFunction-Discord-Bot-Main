@@ -1,7 +1,14 @@
 import {parseFeed,sendDeals} from './deals.mjs'
+import {help} from './theme.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalize,fresh,successor,nextTrack,commands,offers} from './core.mjs'
+test('panduan musik mengikuti ketersediaan pustaka judul',()=>{
+ assert.equal(typeof help,'function')
+ assert.match(help(false),/\/play file/)
+ assert.doesNotMatch(help(false),/\/play judul/)
+ assert.match(help(true),/\/play judul/)
+})
 const deal={shop:{name:'Steam'},price:{currency:'IDR',amount:49999},cut:50,url:'https://store.steampowered.com/app/1'}
 const game={id:'a',title:'Example',deal}
 test('harga toko tidak dikonversi',()=>{
