@@ -85,7 +85,7 @@ export async function joined(member,s,save){
  if(!lobby || lobby.id!==s.lobby || member.user.bot)return
  const existing=Object.keys(s.rooms).find(id=>s.rooms[id].owner===member.id && g.channels.cache.has(id))
  if(existing)return member.voice.setChannel(existing)
- const name=s.roomNames?.[member.id]||('🎧 '+member.displayName).slice(0,90)
+ const name=s.roomNames?.[member.id]||(member.displayName+' Channel').slice(0,90)
  const {channel:c,room}=await createRoomChannel(g,lobby,member.id,name,s.roomProfiles?.[member.id])
  s.rooms[c.id]={...room,lastName:c.name??name,observed:observe(c,g)};save()
  try{

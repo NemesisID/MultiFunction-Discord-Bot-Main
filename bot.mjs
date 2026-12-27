@@ -233,7 +233,7 @@ client.once(Events.ClientReady,async()=>{
  }
  console.log('Kolega online',client.user.tag)
  console.log('Fitur musik',audioFeatures())
- client.user.setActivity('/bantuan')
+ client.user.setActivity('/bantuan | kolega.nemesisid.work')
  tick();setInterval(tick,60000)
  try{
    await client.application.commands.set(commands,process.env.GUILD_ID||undefined)
