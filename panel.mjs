@@ -41,8 +41,9 @@ function results(key,d){
  return {
    embeds:[{author:{name:'KOLEGA   /   YOUTUBE MUSIC'},title:(d.artists?'ARTIS':'LAGU')+'   /   '+clean(d.query),color:accent,
      description:hits.map(({name},n)=>'**0'+(n+1)+'**   '+clean(name)).join('\n\n'),
-     footer:{text:'Halaman '+(d.page+1)+' / '+pages+'    ·    Buka di YouTube Music. Tidak masuk antrean voice.'}}],
+     footer:{text:'Halaman '+(d.page+1)+' / '+pages+'    ·    Putar memasukkan lagu ke antrean voice'}}],
    components:[row(...hits.map((t,n)=>d.artists?button('find:'+key+':'+n,'0'+(n+1),1):{type:2,style:5,label:'Buka 0'+(n+1),url:t.url})),
+     row(...hits.map((t,n)=>button('p:'+key+':'+n,'Putar 0'+(n+1),1,!!d.artists))),
      row(button('find:'+key+':songs','Lagu'),button('find:'+key+':artist','Artis',2,!artistChoices(d).length),button('find:'+key+':prev','Sebelum',2,!d.page),button('find:'+key+':next','Berikutnya',2,d.page+1===pages))]
  }
 }
@@ -69,4 +70,11 @@ export function choose(i){
    return {page:results(key,d)}
  }
  return {error:'Gunakan tombol Buka untuk mendengarkan di YouTube Music.'}
+}
+// Tautan lagu yang sedang ditunjuk tombol Putar.
+export function picked(i){
+ const [,key,action]=i.customId.split(':')
+ const d=searches.get(key)
+ if(!d||d.until<Date.now()||d.guild!==i.guildId||d.user!==i.user.id||d.artists)return
+ return d.tracks[d.page*5+Number(action)]?.url
 }

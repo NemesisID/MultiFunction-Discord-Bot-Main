@@ -6,7 +6,7 @@ import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:f
 import {commands,offers,fresh} from './core.mjs'
 import {startAudio,music,checkListeners,status,restore} from './music.mjs'
 import {label,youtubeSearch} from './lavalink.mjs'
-import {playerPanel,searchPanel,choose} from './panel.mjs'
+import {playerPanel,searchPanel,choose,picked} from './panel.mjs'
 import {library,refresh,hasLibrary} from './catalog.mjs'
 import {dashboard,link} from './web.mjs'
 import {configure,react,roleView,checkOwnRole} from './roles.mjs'
@@ -122,6 +122,15 @@ client.on(Events.InteractionCreate,async i=>{
      const selected=choose(i)
      if(selected.error)return await i.reply({content:selected.error,flags:64})
      return await i.update(selected.page)
+   }
+   if(i.isButton()&&i.customId.startsWith('p:')){
+     const url=picked(i)
+     if(!url)return await i.reply({content:'Gunakan /search untuk membuat pencarian baru.',flags:64})
+     await i.deferReply({flags:64})
+     const shim={guild:i.guild,guildId:i.guildId,user:i.user,member:i.member,channel:i.channel,
+       options:{getString:n=>n==='judul'?url:null,getAttachment:()=>null,getInteger:()=>null,getRole:()=>null}}
+     const result=await serial(i.guildId,()=>music(shim,state(i.guildId),save,'play'))
+     return await i.editReply(reply(i,'music',result))
    }
    if(i.isButton()&&i.customId.startsWith('m:')){
      await i.deferReply({flags:64})

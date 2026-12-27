@@ -6,6 +6,9 @@ const closing=new Map()
 const presets={
  normal:[],bass:[[0,.25],[1,.2],[2,.1]],vokal:[[7,.18],[8,.16],[9,.1]],treble:[[10,.1],[11,.16],[12,.18]]
 }
+const YT_ID=/^[A-Za-z0-9_-]{11}$/
+// Sumber yang boleh diminta node. YouTube dan HTTP CC0, tidak ada URL bebas dari chat.
+const SOURCES=new Set(['youtube','youtubemusic','http'])
 
 export function nodeConfig(env){
  if(!env.LAVALINK_URL)return
@@ -35,9 +38,26 @@ export function configure(client,onLoss,env=process.env){
 }
 export const online=()=>!!manager?.getIdealNode()
 export const label=()=>!manager?'FFmpeg':online()?'Lavalink':'Lavalink offline'
+
+export const isYouTubeTrack=t=>t?.source==='YouTube Music'&&typeof t.ytId==='string'&&YT_ID.test(t.ytId)
+
+// Bentuk track YouTube Music yang siap diantrekan. Hanya ID 11 karakter yang lolos.
+export function youtubeTrack({ytId,title='',artist='',name}={}){
+ if(!YT_ID.test(String(ytId||'')))return
+ const label=String(name||[title,artist].filter(Boolean).join(' · ')||'YouTube Music · '+ytId).slice(0,100)
+ return {name:label,title:String(title).slice(0,120),artist:String(artist).slice(0,80),
+   source:'YouTube Music',ytId,query:'ytmsearch:'+label,
+   url:'https://music.youtube.com/watch?v='+ytId}
+}
+// Terima tautan watch yang ditempel pengguna tanpa membuka jalur URL bebas.
+export function watchUrl(input){
+ const hit=String(input||'').trim()
+   .match(/^https?:\/\/(?:www\.|music\.|m\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/)
+ return hit?hit[1]:undefined
+}
 export function allowed(t){
- // Never send signed Discord attachments or arbitrary user URLs to shared nodes.
- return playbackEnabled()&&(isCommonsTrack(t)||!!t?.id&&process.env.LAVALINK_PRIVATE_CATALOG==='true')
+ // Unggahan Discord tetap di VPS. YouTube, CC0 dan katalog privat lewat node.
+ return playbackEnabled()&&(isCommonsTrack(t)||youtubeEnabled()&&isYouTubeTrack(t)||!!t?.id&&process.env.LAVALINK_PRIVATE_CATALOG==='true')
 }
 export async function join(g,c){
  await closing.get(g.id)
@@ -55,9 +75,12 @@ export async function playRemote(s,t,signal){
  if(signal.aborted)return
  if(result?.loadType!=='track'||!result.data?.encoded)throw Error('Audio tidak ditemukan')
  const {encoded,info}=result.data
- if(info?.sourceName!=='http')throw Error('Sumber audio tidak diizinkan')
+ if(!SOURCES.has(String(info?.sourceName||'').toLowerCase()))throw Error('Sumber audio tidak diizinkan')
+ // Node boleh mengalihkan, tetapi sumbernya harus tetap rekaman yang sama.
  if(isCommonsTrack(t)&&info.uri!==t.url)throw Error('Sumber audio berubah')
+ if(isYouTubeTrack(t)&&info.identifier&&info.identifier!==t.ytId)throw Error('Sumber audio berubah')
  if(info?.length>0)t.duration=Math.round(info.length/1000)
+ if(typeof info?.title==='string'&&info.title.trim())t.name=[info.title,info.author].filter(Boolean).join(' · ').slice(0,100)
  t.seekable=!!info?.isSeekable
  const equalizer=(presets[s.db.effect]||[]).map(([band,gain])=>({band,gain}))
  const ref=String(++s.sequence)
@@ -77,7 +100,7 @@ export function bindRemote(s,next,lost){
  p.on('closed',lost)
 }
 
-// Expose only display metadata and official links. Never pass results to the voice queue.
+// Expose only display metadata and official links.
 async function publicMetadata(identifier){
  const endpoint=new URL('https://lavalink-v4.triniumhost.com/v4/loadtracks')
  endpoint.searchParams.set('identifier',identifier)
@@ -102,11 +125,11 @@ export async function youtubeSearch(input,{nodeOnly=false}={}){
    const seen=new Set()
    for(const {info} of response.data){
      const id=info?.identifier
-     if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{11}$/.test(id)||seen.has(id)||typeof info.title!=='string')continue
+     if(typeof id!=='string'||!YT_ID.test(id)||seen.has(id)||typeof info.title!=='string')continue
      seen.add(id)
      const artist=String(info.author||'').slice(0,80)
      const name=[info.title,artist].filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,100)
-     hits.push({name,title:info.title.slice(0,120),artist,url:'https://music.youtube.com/watch?v='+id})
+     hits.push({name,title:info.title.slice(0,120),artist,url:'https://music.youtube.com/watch?v='+id,ytId:id,query:'ytmsearch:'+name})
      if(hits.length===25)break
    }
    return hits.length?{hits,url}:empty('Tidak ada hasil YouTube Music.')

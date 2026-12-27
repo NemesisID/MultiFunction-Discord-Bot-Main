@@ -64,7 +64,7 @@ BRIDGE_SECRET=GANTI_DENGAN_64_KARAKTER_HEX_DARI_VPS
 - `GUILD_ID` dapat dikosongkan untuk perintah global. Gunakan satu server dahulu agar mudah memeriksa hasil.
 - `PUBLIC_URL` dan `BRIDGE_SECRET` harus sama dengan `.env` dashboard. Gunakan origin HTTPS tanpa path, tanpa `/bridge`. Jika dashboard belum dipasang, hilangkan keduanya untuk menjalankan fitur Discord saja.
 - Kosongkan `ITAD_KEY` untuk memakai [RSS resmi IsThereAnyDeal](https://isthereanydeal.com/feeds/). Jika sudah punya kunci API aktif, Anda dapat mengisinya. Hapus teks contoh atau kunci kedaluwarsa agar bot kembali ke RSS.
-- `MUSIC_PLAYBACK_ENABLED=false` mematikan pemutar voice, termasuk pemulihan sesi 24/7. `YOUTUBE_MUSIC_ENABLED=false` mematikan pencarian metadata dan tautan YouTube Music. Jika salah satu sakelar hilang atau nilainya bukan `true`, fitur itu tetap mati. Mulai ulang bot untuk membaca perubahan. Lihat log `Fitur musik` untuk memastikan nilai aktif.
+- `MUSIC_PLAYBACK_ENABLED=false` mematikan pemutar voice, termasuk pemulihan sesi 24/7. `YOUTUBE_MUSIC_ENABLED=false` mematikan pencarian dan pemutaran YouTube Music. Jika salah satu sakelar hilang atau nilainya bukan `true`, fitur itu tetap mati. Mulai ulang bot untuk membaca perubahan. Lihat log `Fitur musik` untuk memastikan nilai aktif.
 - `MUSIC_CATALOG_URL` opsional untuk [pustaka audio berizin](README.md). Tanpa pustaka, kamu dapat memakai rekaman CC0 daring atau `/play file`. Jika FFmpeg tidak ada di PATH dan paket opsional tidak terpasang, isi `FFMPEG_PATH` dengan path absolut executable yang dapat dijalankan oleh bot.
 - Token, kunci promo, dan rahasia bridge tidak perlu ditambahkan ke Git. Jangan kirim tangkapan layar yang memuat nilainya.
 
@@ -81,7 +81,7 @@ LAVALINK_PRIVATE_CATALOG=false
 
 - Dalam container, alamat loopback menunjuk ke container itu sendiri. Gunakan nama layanan di jaringan Docker privat yang sama atau [proxy TLS](https://github.com/NemesisID/MultiFunction-Discord-Bot-Dashboard/blob/main/DEPLOY.md#lavalink) jika diperlukan. Hindari port audio publik.
 - `LAVALINK_URL` hanya origin, tanpa `/v4`, `/websocket` atau kredensial. Gunakan `https://` dengan `true`. Pasangan `http://` dan `false` khusus jalur privat tepercaya.
-- `PUBLIC_MUSIC_SEARCH=false` menonaktifkan Openverse dan node pencarian publik bawaan. Pencarian metadata di node yang dikonfigurasi tetap memerlukan `YOUTUBE_MUSIC_ENABLED=true`.
+- `PUBLIC_MUSIC_SEARCH=false` menonaktifkan Openverse dan node pencarian publik bawaan. Pencarian dan pemutaran YouTube Music di node yang dikonfigurasi tetap memerlukan `YOUTUBE_MUSIC_ENABLED=true`. Node harus memuat source plugin YouTube yang mendukung `ytmsearch` dan pemutaran YouTube.
 - `LAVALINK_PRIVATE_CATALOG=true` hanya jika ingin mengirim URL pustaka ke node yang Anda kelola. Unggahan Discord diproses oleh FFmpeg di VPS. Sediakan FFmpeg dan akses UDP keluar untuk voice.
 - Jangan menyalin sandi node ke `BRIDGE_SECRET`. Mengganti sandi di host tidak otomatis menghapus salinan lama di riwayat Git.
 
@@ -96,7 +96,7 @@ Jalankan `npm start` dari direktori bot untuk pemeriksaan awal. Setelah uji, hen
 | Log dashboard | `Terhubung ke dashboard VPS` di log bot dan `Bot Kolega tersambung` di log dashboard |
 | `/bantuan` | Bot membalas di server yang dipilih |
 | `/dashboard` | Pengguna dengan Manage Server dapat membuka tautan sekali pakai dalam 90 detik. Sesi berlaku 30 menit |
-| `/search judul:piano` | Aktifkan `YOUTUBE_MUSIC_ENABLED=true` untuk hasil metadata jika node mendukung pencarian YouTube Music. Tombol membuka pemutar resmi |
+| `/search judul:piano` | Aktifkan `YOUTUBE_MUSIC_ENABLED=true` untuk hasil YouTube Music jika node mendukung `ytmsearch`. Tombol Putar memasukkan lagu ke antrean voice, tombol Buka membuka pemutar resmi |
 | `/play file` | Aktifkan `MUSIC_PLAYBACK_ENABLED=true`. Masuk voice dan pilih berkas uji milik sendiri. Periksa `/pause`, `/resume`, `/queue` dan `/stop` |
 
 ### Musik di channel pengguna
@@ -111,7 +111,7 @@ PUBLIC_MUSIC_SEARCH=true
 
 Masuk ke voice biasa, lalu gunakan `/play file` dengan lampiran audio milik sendiri hingga 50 MB, sesuai batas unggah Discord. Bot bergabung ke voice pengirim. Pastikan panel menunjukkan **FFmpeg**. Tombol jeda dan lanjut bekerja tanpa izin Attach Files untuk bot, tetapi banner memerlukan izin itu.
 
-`YOUTUBE_MUSIC_ENABLED=true` hanya mengaktifkan pencarian metadata dan tautan YouTube Music. Audio tetap berasal dari unggahan, pustaka berizin, atau rekaman CC0 yang ditemukan melalui Openverse.
+`YOUTUBE_MUSIC_ENABLED=true` mengaktifkan pencarian YouTube Music dan pemutaran audionya melalui node Lavalink yang memuat source plugin YouTube. Tanpa node, audio tetap berasal dari unggahan, pustaka berizin, atau rekaman CC0 yang ditemukan melalui Openverse. Tautan `watch` YouTube Music yang ditempel ke `/play` juga diputar lewat node.
 
 Untuk tes tanpa katalog, jalankan `/play` dengan lampiran audio milikmu dan judul `Tes Suara`. Jalankan `/stop`, lalu `/play judul:Tes Suara` dari akun dan server yang sama dalam 30 menit. Periksa bot kembali ke ruang dan bunyi terdengar. [Lihat batas waktu unggahan dan alur pencarian](README.md#musik-online).
 

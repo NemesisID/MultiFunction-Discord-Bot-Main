@@ -15,7 +15,7 @@ export const help=connected=>[
    'Masuk voice. /play judul mencari unggahanmu'+(connected?', pustaka server':'')+(publicSearchEnabled()?' dan rekaman CC0 di Wikimedia Commons':'')+'.',
    'Gunakan /play file untuk unggahan, /queue untuk antrean dan /nowplaying untuk kontrol.'+(connected?' /play koleksi mencari di pustaka server.':'')
  ]:['Pemutaran musik nonaktif.']),
- ...(youtubeEnabled()?['/search menampilkan tautan YouTube Music. Audio YouTube tidak diputar di voice.']:[]),
+ ...(youtubeEnabled()?['/search menampilkan hasil YouTube Music. Tombol Putar mengantrekan lagu ke voice lewat node Lavalink.']:[]),
  '**Promo game**','Gunakan /promo terbaru atau /promo cari. Pengelola bisa memasang /promo atur dengan tujuan webhook.',
  '**Pengelola server**','/voice setup · /autorole tambah · /autorole sinkron · /dashboard'
 ].join('\n')

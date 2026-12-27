@@ -32,7 +32,7 @@ Menghapus aturan menghentikan otomatisasi dan mempertahankan role yang sudah dit
 ## Fitur lain
 
 - /voice setup lobi:Lobi dengan lobi voice permanen dalam kategori. Panel muncul di chat ruang yang dibuat. Gunakan /voice panel untuk memulihkannya.
-- /play judul memutar unggahan, rekaman pustaka atau hasil daring CC0 yang cocok jika pemutaran diaktifkan.
+- /play judul memutar unggahan, rekaman pustaka, hasil YouTube Music lewat node atau rekaman daring CC0 yang cocok jika pemutaran diaktifkan.
 - /promo cari judul:Hades region:ID atau US. /promo atur channel:#promo kirim:webhook memakai webhook Discord dengan izin Manage Webhooks. /promo uji mengirim pesan uji. Tanpa ITAD_KEY, sumbernya [RSS IsThereAnyDeal](https://isthereanydeal.com/feeds/) yang diperiksa berkala. Lihat [cara mengaktifkannya](DEPLOY.md#promo-tanpa-api-key).
 - /dashboard untuk tautan pribadi sekali pakai. Panel Auto Role juga tersedia di sana.
 
@@ -43,10 +43,12 @@ Pemutaran dan pencarian YouTube Music bisa diatur terpisah di `.env` bot. Keduan
 | Variabel | Saat `false` | Saat `true` |
 |---|---|---|
 | `MUSIC_PLAYBACK_ENABLED` | Pemutar, kontrol dan pemulihan 24/7 berhenti. Antrean tersimpan dipertahankan | Bot dapat bergabung ke voice dan memutar audio yang tersedia |
-| `YOUTUBE_MUSIC_ENABLED` | Pencarian YouTube Music mati, termasuk di dashboard | Aktifkan pencarian metadata, pencocokan pustaka dan tautan resmi. Audio YouTube Music tidak diteruskan ke voice |
+| `YOUTUBE_MUSIC_ENABLED` | Pencarian YouTube Music mati, termasuk di dashboard | Aktifkan pencarian YouTube Music dan pemutaran audionya langsung melalui node Lavalink |
 | `PUBLIC_MUSIC_SEARCH` | Cegah pencarian Openverse dan pencarian metadata di node publik bawaan | Izinkan pencarian publik pada fitur yang aktif |
 
-Untuk memutar audio daring tanpa unggahan, gunakan `MUSIC_PLAYBACK_ENABLED=true`, `PUBLIC_MUSIC_SEARCH=true` dan `YOUTUBE_MUSIC_ENABLED=false`. Masuk voice lalu coba `/play judul:Mozart piano`. Kolega mengutamakan unggahan dan pustaka yang cocok. Jika belum ada kecocokan, kueri dikirim ke [Openverse](https://api.openverse.org/v1/) dan hasil pertama yang memenuhi syarat dimasukkan ke antrean. Bot memeriksa label CC0 1.0, sumber Wikimedia Commons, domain berkas, format dan durasi 30 detik hingga satu jam. Data lisensi mengikuti indeks penyedia. Tidak semua judul tersedia. Hasil pencarian disimpan di memori lima menit. Rekaman CC0 tidak memerlukan katalog pribadi. Favorit dan pemulihan antrean setelah restart hanya menyimpan ID pustaka server.
+Untuk memutar audio daring tanpa unggahan, gunakan `MUSIC_PLAYBACK_ENABLED=true`, `PUBLIC_MUSIC_SEARCH=true` dan `YOUTUBE_MUSIC_ENABLED=false`. Masuk voice lalu coba `/play judul:Mozart piano`. Kolega mengutamakan unggahan dan pustaka yang cocok. Jika belum ada kecocokan, kueri dikirim ke [Openverse](https://api.openverse.org/v1/) dan hasil pertama yang memenuhi syarat dimasukkan ke antrean. Bot memeriksa label CC0 1.0, sumber Wikimedia Commons, domain berkas, format dan durasi 30 detik hingga satu jam. Data lisensi mengikuti indeks penyedia. Tidak semua judul tersedia. Hasil pencarian disimpan di memori lima menit. Rekaman CC0 tidak memerlukan katalog pribadi. Favorit dan pemulihan antrean setelah restart menyimpan ID pustaka server dan ID YouTube Music.
+
+Jika `YOUTUBE_MUSIC_ENABLED=true` dan node Lavalink tersambung, `/play judul:Mozart piano` memutar hasil YouTube Music pertama langsung di voice. Tautan `watch` YouTube atau YouTube Music yang ditempel juga diputar tanpa pencarian ulang. Saat node belum siap, Kolega memakai rekaman CC0 dan pustaka yang cocok.
 
 Jika node tersambung, Shoukaku memakai sumber HTTP Lavalink untuk berkas CC0. Jika node offline saat sesi baru dimulai, bot menggunakan FFmpeg. Untuk tes, periksa nama mesin dan sumber di panel. Periksa bunyi di voice secara terpisah.
 
@@ -54,7 +56,7 @@ Untuk memakai unggahan, gunakan `/play` dengan **file** dan **judul** sekaligus,
 
 Gunakan `/play koleksi` untuk pencarian internal dengan autocomplete. Form **Pustaka server** di dashboard juga tetap mencari secara internal.
 
-Jika YOUTUBE_MUSIC_ENABLED=true, /search judul:piano melakukan pencarian metadata YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Buka menuju pemutar resmi YouTube Music, tanpa menambahkan lagu ke antrean Discord. Bila pencarian gagal, tersedia tautan pencarian resmi. Tidak ada pencarian cadangan di katalog lokal.
+Jika YOUTUBE_MUSIC_ENABLED=true, /search judul:piano melakukan pencarian YouTube Music melalui Lavalink. Kolega menampilkan hingga 25 hasil dalam halaman Lagu dan Artis. Tombol Putar memasukkan lagu ke antrean voice, tombol Buka menuju pemutar resmi. /play judul memakai hasil pencarian pertama, dan tautan watch YouTube Music yang ditempel diputar tanpa pencarian ulang. Node harus memuat source plugin YouTube dengan ytmsearch. Bila node belum terhubung, Kolega kembali ke rekaman CC0 dan pustaka. Autoplay memakai artis lagu terakhir, dan tiga kegagalan muat berturut-turut menunda percobaan lima menit.
 
 Tanpa LAVALINK_URL, hanya /search dan pencarian tautan dashboard yang dapat memakai API HTTPS publik TriniumHost. Teks pencarian itu dikirim kepada operator luar tanpa token Discord. PUBLIC_MUSIC_SEARCH=false mematikan opsi ini. Bila LAVALINK_URL disetel, pencarian hanya memakai node pilihan tersebut. Konfigurasi VPS audio HTTP bawaan tidak menyertakan sumber pencarian YouTube Music.
 
@@ -64,7 +66,7 @@ Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dih
 
 - Pilih protokol sesuai origin. LAVALINK_SECURE=true (default) memakai HTTPS/WSS. LAVALINK_SECURE=false memerlukan URL http://host:2333 dan memakai HTTP/WS. Koneksi tanpa TLS mengirim sandi dan data sesi voice tanpa enkripsi. Gunakan jaringan privat atau reverse proxy TLS untuk koneksi antarhost. Tidak ada penurunan otomatis dari HTTPS ke HTTP.
 - Saat startup, variabel panel host didahulukan, lalu .env lokal dan terakhir lavalink.env dari repo produksi. Hindari nilai kosong di panel atau .env jika ingin menggunakan nilai produksi. Simpan DISCORD_TOKEN, BRIDGE_SECRET dan ITAD_KEY di panel host atau .env lokal saja. Jangan bagikan lavalink.env atau riwayat repo kepada pihak lain. Jika akses berubah, rotasi sandi Lavalink.
-- Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik, termasuk Openverse. Node privat harus mendukung pencarian YouTube Music agar hasil metadata muncul.
+- Gunakan PUBLIC_MUSIC_SEARCH=false untuk menonaktifkan pencarian publik, termasuk Openverse. Node privat harus memuat source plugin YouTube agar pencarian dan pemutaran YouTube Music bekerja.
 - Tanpa LAVALINK_URL, atau jika node belum siap ketika sesi dibuat, Kolega memakai FFmpeg di VPS. FFmpeg di VPS membaca unggahan Discord atau pustaka terhubung.
 - Untuk uji eksternal, [TriniumHost V4SSL](https://lavalink-status.triniumhost.com/) menyediakan akses komunitas gratis. Pada pemeriksaan 27 Desember 2026 endpoint info melaporkan versi 4.3.0 dan sumber HTTP. Status sesaat tidak menjamin uptime, latensi dari VPS, atau pemutaran lagu. Verifikasi syarat layanan sebelum produksi. Isi dua variabel berikut di VPS jika menerima penggunaan operator pihak ketiga.
 
@@ -74,7 +76,7 @@ Gunakan /play file untuk unggahan dan /play koleksi untuk pustaka yang sudah dih
 - Gunakan Lavalink 4.2+ dengan DAVE dan dukungan HTTP. Operator memproses URL lagu, ID server, ID channel dan data autentikasi sesi voice Discord. Jangan berikan DISCORD_TOKEN, BRIDGE_SECRET atau kata sandi lain ke operator. Jika Anda memerlukan kontrol penuh, gunakan node privat sesuai panduan VPS. Gunakan salah satu node pada satu waktu.
 - Unggahan Discord selalu memakai FFmpeg. Katalog kustom juga tetap di VPS kecuali LAVALINK_PRIVATE_CATALOG=true, khusus untuk node privat tepercaya. Jika sesi publik sedang berjalan, gunakan /stop sebelum memutar unggahan. Tidak ada penerusan URL bebas dari chat.
 - Saat node terputus, pemulihan memeriksa antrean tersimpan setiap menit. Sesi baru memilih mesin yang tersedia, dimulai dari awal lagu. Perintah /seek detik:30 hanya berlaku untuk trek yang bisa dicari posisinya di Lavalink. Durasi mungkin tidak diketahui sampai node membaca berkas. Jika node gagal memuat tiga lagu berturut-turut, percobaan berikutnya ditunda lima menit.
-- /previous, /history, /replay, /sleep menit:30 (0 membatalkan), /autoplay mode:aktif. Autoplay memprioritaskan artis yang sama lalu memilih trek lain dari pustaka berizin di luar sepuluh lagu terakhir. Riwayat, timer dan autoplay hanya berlaku untuk sesi berjalan. Efek bass, vokal dan treble memakai filter sesuai mesin.
+- /previous, /history, /replay, /sleep menit:30 (0 membatalkan), /autoplay mode:aktif. Autoplay memprioritaskan artis yang sama lalu memilih trek lain dari pustaka berizin di luar sepuluh lagu terakhir; untuk lagu YouTube Music, kandidat dicari dari artisnya melalui node. Riwayat, timer dan autoplay hanya berlaku untuk sesi berjalan. Efek bass, vokal dan treble memakai filter sesuai mesin.
 
 ### Katalog tambahan opsional
 

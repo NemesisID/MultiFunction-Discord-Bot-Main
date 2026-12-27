@@ -43,11 +43,16 @@ async function fromTitle(i,title){
  const upload=uploads.get(key)
  if(upload?.until>Date.now())return upload.track
  uploads.delete(key)
+ // Tautan YouTube Music langsung tidak perlu dicari ulang.
+ const link=lava.watchUrl(title)
+ if(link)return youtubeEnabled()?lava.youtubeTrack({ytId:link}):'Pencarian YouTube Music nonaktif.'
  const own=resolve(title)
  if(own)return own
  if(title.includes('://'))return 'Masukkan judul atau artis, tanpa URL.'
  const {hits,notice}=await lava.youtubeSearch(title,{nodeOnly:true})
  const first=hits[0]
+ // Hasil YouTube Music diputar apa adanya selama node siap.
+ if(first&&lava.online())return lava.youtubeTrack(first)
  const match=matchRecording(first)
  if(match)return match
  if(publicSearchEnabled()){
@@ -59,7 +64,7 @@ async function fromTitle(i,title){
      return 'Pencarian rekaman CC0 sedang tidak tersedia. Coba lagi nanti.'
    }
  }
- const message=first?'YouTube Music menemukan **'+first.name.replace(/[*_`~|<>@\[\]\\]/g,'')+'**. Audio yang cocok belum tersedia untuk voice.':
+ const message=first?'YouTube Music menemukan **'+first.name.replace(/[*_`~|<>@\[\]\\]/g,'')+'**. Node Lavalink belum siap sehingga audio belum bisa diantrekan.':
    publicSearchEnabled()?'Tidak ada rekaman CC0 yang cocok. Coba judul atau nama komponis lain.':
    youtubeEnabled()?notice:'Pencarian daring nonaktif dan judul tidak ditemukan di pustaka.'
  return message+'\nGunakan **/play** dengan opsi **file** dan **judul** untuk memutar unggahanmu. Judul bisa dipakai lagi hingga 30 menit.'
@@ -78,10 +83,18 @@ export function checkListeners(g){
    delete s.db.playback;s.save();close(s)
  }
 }
-function pickNext(s){
+// Autoplay: lagu YouTube dicari dari artisnya, pustaka tetap diprioritaskan untuk katalog.
+async function pickNext(s){
  const last=s.history.at(-1)
  if(!s.autoplay||!last||s.failures>=3)return
- const recent=new Set(s.history.slice(-10).map(t=>t.id))
+ const recent=new Set(s.history.slice(-10).map(t=>t.id||t.ytId).filter(Boolean))
+ if(lava.isYouTubeTrack(last)){
+   const {hits}=await lava.youtubeSearch(last.artist||last.title,{nodeOnly:true}).catch(()=>({hits:[]}))
+   const pool=hits.filter(h=>!recent.has(h.ytId))
+   if(!pool.length)return
+   const hit=pool[Math.floor(Math.random()*Math.min(pool.length,10))]
+   return {...lava.youtubeTrack(hit),text:last.text,requested:'Autoplay'}
+ }
  const choices=library().map(t=>lookup(t.value.slice(1))).filter(t=>(!s.remote||lava.allowed(t))&&!recent.has(t.id))
  const same=choices.filter(t=>t.artist===last.artist)
  const pool=same.length?same:choices
@@ -105,7 +118,7 @@ async function advance(s,skip=false,forced){
    if(s.history.length>20)s.history.shift()
  }
  resetRemote(s)
- s.current=forced||nextTrack(s,skip)||pickNext(s)
+ s.current=forced||nextTrack(s,skip)||await pickNext(s)
  s.skip=false;s.votes.clear();persist(s)
  if(!s.current){
    if(!s.db.stay)s.timer=setTimeout(()=>{if(!s.db.stay)close(s)},60000)
@@ -146,8 +159,10 @@ async function advance(s,skip=false,forced){
  }
 }
 function persist(s){
- const ids=[s.current,...s.queue].filter(t=>t?.id).map(t=>t.id)
- s.db.playback=ids.length||s.db.stay?{ids,channel:s.channel,loop:s.loop,volume:s.volume}:undefined
+ const all=[s.current,...s.queue].filter(Boolean)
+ const ids=all.filter(t=>t?.id).map(t=>t.id)
+ const yt=all.filter(t=>t?.ytId).map(t=>t.ytId)
+ s.db.playback=ids.length||yt.length||s.db.stay?{ids,yt,channel:s.channel,loop:s.loop,volume:s.volume}:undefined
  s.save()
 }
 function remoteFailure(s){
@@ -209,44 +224,51 @@ export async function restore(g,db,save){
  if(!p||sessions.has(g.id)||db.retryAt>Date.now())return
  const c=g.channels.cache.get(p.channel)
  if(c?.type!==2||!db.stay&&!c.members.some(m=>!m.user.bot))return
- const tracks=p.ids.map(lookup).filter(Boolean).map(t=>({...t}))
- if(p.ids.length&&!tracks.length)return
+ const yt=p.yt||[]
+ if(yt.length&&(!lava.online()||!youtubeEnabled()))return
+ const tracks=[...p.ids.map(lookup),...yt.map(id=>lava.youtubeTrack({ytId:id}))].filter(Boolean).map(t=>({...t}))
+ if((p.ids.length||yt.length)&&!tracks.length)return
  await connect(g,c,db,save,tracks,p)
 }
 function personal(i,db,save,s,k){
  const o=i.options,action=k==='favorit'?'toggle':o.getString('aksi')
  const name=(k==='favorit'?'favorit':o.getString('nama')?.trim()||'favorit').toLowerCase()
  const lists=db.lists?.[i.user.id]||[]
- if(action==='daftar')return lists.map(l=>l.name+' ('+l.ids.length+')').join('\n')||'Belum ada playlist.'
+ if(action==='daftar')return lists.map(l=>l.name+' ('+(l.ids.length+(l.yt?.length||0))+')').join('\n')||'Belum ada playlist.'
  let list=lists.find(l=>l.name===name)
  if(action==='tambah'||action==='toggle'){
-   const id=s?.current?.id
-   if(!id)return 'Putar lagu katalog online terlebih dahulu.'
+   const id=s?.current?.id,yt=s?.current?.ytId
+   if(!id&&!yt)return 'Putar lagu terlebih dahulu.'
    if(!list){
      if(lists.length>=20)return 'Maksimal 20 playlist.'
-     list={name,ids:[]}
+     list={name,ids:[],yt:[]}
      lists.push(list)
      db.lists??={}
      db.lists[i.user.id]=lists
    }
-   if(list.ids.includes(id)){
+   list.yt??=[]
+   const bucket=id?list.ids:list.yt,key=id||yt
+   if(bucket.includes(key)){
      if(action!=='toggle')return 'Lagu sudah tersimpan.'
-     list.ids.splice(list.ids.indexOf(id),1)
-     if(!list.ids.length)lists.splice(lists.indexOf(list),1)
+     bucket.splice(bucket.indexOf(key),1)
+     if(!list.ids.length&&!list.yt.length)lists.splice(lists.indexOf(list),1)
      save();return 'Dihapus dari favorit.'
    }
-   if(list.ids.length>=50)return 'Playlist penuh.'
-   list.ids.push(id);save();return 'Disimpan di '+name
+   if(list.ids.length+list.yt.length>=50)return 'Playlist penuh.'
+   bucket.push(key);save();return 'Disimpan di '+name
  }
  if(!list)return 'Playlist tidak ditemukan.'
- if(action==='lihat')return list.ids.map((id,n)=>(n+1)+'. '+(lookup(id)?.name||'Tidak tersedia').slice(0,34)).join('\n')||'Playlist kosong.'
+ const view=[...list.ids.map(id=>lookup(id)?.name||'Tidak tersedia'),...(list.yt||[]).map(id=>'YouTube Music · '+id)]
+ if(action==='lihat')return view.map((n,x)=>(x+1)+'. '+n.slice(0,34)).join('\n')||'Playlist kosong.'
  if(action==='hapus'){
    const n=o.getInteger('nomor')
-   if(!n||!list.ids.splice(n-1,1).length)return 'Masukkan nomor lagu yang valid.'
-   if(!list.ids.length)lists.splice(lists.indexOf(list),1)
+   if(!n||n<1||n>view.length)return 'Masukkan nomor lagu yang valid.'
+   if(n<=list.ids.length)list.ids.splice(n-1,1)
+   else list.yt.splice(n-list.ids.length-1,1)
+   if(!list.ids.length&&!list.yt.length)lists.splice(lists.indexOf(list),1)
    save();return 'Lagu dihapus.'
  }
- const tracks=list.ids.map(lookup).filter(Boolean)
+ const tracks=[...list.ids.map(lookup).filter(Boolean),...(list.yt||[]).map(id=>lava.youtubeTrack({ytId:id})).filter(Boolean)]
  return tracks.length?tracks:'Tidak ada lagu tersedia.'
 }
 export async function music(i,db,save,k=i.commandName){
@@ -268,7 +290,7 @@ export async function music(i,db,save,k=i.commandName){
    if(!admin)return 'Butuh izin Kelola Server.'
    const on=o.getString('mode')==='aktif'
    if(on&&!s)return 'Mulai /play terlebih dahulu.'
-   if(!on&&!s&&db.playback&&!db.playback.ids.length)delete db.playback
+   if(!on&&!s&&db.playback&&!db.playback.ids.length&&!db.playback.yt?.length)delete db.playback
    db.stay=on
    if(s){
      if(on)clearTimeout(s.timer)
@@ -306,7 +328,10 @@ export async function music(i,db,save,k=i.commandName){
    }
    if(g.members?.me&&!c.permissionsFor(g.members.me)?.has(['ViewChannel','Connect','Speak']))return 'Kolega perlu View Channel, Connect dan Speak di ruang ini.'
    if((s?.queue.length||0)+batch.length>50)return 'Antrean penuh.'
-   if(s?.remote&&!batch.every(lava.allowed))return 'Unggahan diputar melalui FFmpeg. Hentikan sesi Lavalink dengan /stop sebelum memutar file.'
+   if(batch.some(lava.isYouTubeTrack)&&!youtubeEnabled())return 'Pencarian YouTube Music nonaktif.'
+   if(batch.some(lava.isYouTubeTrack)&&!lava.online())return 'Lagu YouTube Music memerlukan node Lavalink yang terhubung.'
+   if(s?.remote&&!batch.every(lava.allowed))return 'Sesi ini memakai mesin berbeda. Hentikan dengan /stop lalu ulangi /play.'
+   if(s&&!s.remote&&batch.some(lava.isYouTubeTrack))return 'Sesi ini memakai FFmpeg. Hentikan dengan /stop lalu ulangi /play untuk YouTube Music.'
    const queue=batch.map(t=>({...t,text:i.channel,requested:i.member.displayName||i.user.username}))
    const label=batch.length===1?batch[0].name:batch.length+' lagu'
    if(!s){
@@ -331,7 +356,7 @@ export async function music(i,db,save,k=i.commandName){
  if(k==='history'&&s)return s.history.slice(-12).reverse().map(t=>t.name).join('\n')||'Riwayat kosong.'
  if(!s?.current)return 'Tidak ada audio yang diputar.'
  if(k==='autoplay'){
-   if(o.getString('mode')==='aktif'&&!library().length)return 'Autoplay memerlukan pustaka audio berizin.'
+   if(o.getString('mode')==='aktif'&&!library().length&&!youtubeEnabled())return 'Autoplay memerlukan pustaka atau YouTube Music.'
    s.autoplay=o.getString('mode')==='aktif';return 'Autoplay • '+o.getString('mode')}
  if(k==='sleep'){
    clearTimeout(s.sleep)
@@ -342,7 +367,7 @@ export async function music(i,db,save,k=i.commandName){
  if(k==='seek'){
    if(!s.remote||!s.current.seekable)return 'Audio ini tidak mendukung seek.'
    const sec=o.getInteger('detik')
-   if(sec>=s.current.duration)return 'Posisi melebihi durasi.'
+   if(s.current.duration&&sec>=s.current.duration)return 'Posisi melebihi durasi.'
    await s.remote.update({position:sec*1000,paused:s.paused})
    return 'Posisi • '+sec+' detik'
  }
