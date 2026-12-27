@@ -4,6 +4,69 @@ import {help} from './theme.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalize,fresh,successor,nextTrack,commands,offers} from './core.mjs'
+import {findPromos} from './store-search.mjs'
+test('Dave The Diver di luar RSS, harga Steam regional, cache lintas kapital dan diskon minimum',async t=>{
+ const opts={region:'ID',store:'steam',title:'Dave The Diver',min:50}
+ const get=t.mock.method(globalThis,'fetch',async url=>{
+   const {pathname,searchParams:q}=new URL(url)
+   assert.equal(q.get('cc'),'ID')
+   if(pathname==='/api/storesearch/'){
+     assert.equal(q.get('term'),'dave the diver')
+     return Response.json({items:[
+       {id:1868140,type:'app',name:'DAVE THE DIVER',price:{currency:'IDR',initial:16599900,final:8299900}},
+       {id:2,type:'app',name:'DLC',price:{currency:'USD',initial:499,final:299}},
+       {id:3,type:'app',name:'Demo'}
+     ]})
+   }
+   assert.equal(pathname,'/api/appdetails')
+   assert.equal(q.get('appids'),'1868140')
+   return Response.json({1868140:{success:true,data:{price_overview:{currency:'IDR',initial:16599900,final:8299900,discount_percent:50}}}})
+ })
+ const rss=async()=>[]
+ const [{items},mixed]=await Promise.all([findPromos(opts,rss),findPromos({...opts,title:'  DAVE   THE DIVER ',store:'semua'},rss)])
+ assert.equal(items.length,1)
+ assert.deepEqual(mixed.items,items)
+ assert.equal(items[0].amount,82999)
+ assert.equal(items[0].cut,50)
+ assert.match(items[0].url,/steampowered\.com\/app\/1868140\//)
+ assert.match(webOffers(items,'ID').source,/Steam/)
+ assert.deepEqual((await findPromos({...opts,min:51},rss)).items,[])
+ assert.equal(get.mock.callCount(),2)
+})
+test('pencarian menggabungkan toko, menghapus Steam ganda, dan mengisolasi gangguan sumber',async()=>{
+ const options={store:'semua',title:'Portal',region:'US'}
+ const item={shop:'Steam',title:'Portal',cut:80,amount:1.99,key:'a'}
+ const other={...item,shop:'GOG',key:'b'}
+ const direct={...item,source:'Steam',title:'PORTAL™',key:'c'}
+ const itad=async()=>[item,other],steam=async()=>[direct]
+ const fail=async()=>{throw Error('offline')}
+ assert.deepEqual((await findPromos(options,itad,steam)).items,[direct,other])
+ assert.deepEqual((await findPromos(options,fail,steam)).items,[direct])
+ const partial=await findPromos(options,itad,fail)
+ assert.deepEqual(partial.items,[item,other])
+ assert.match(partial.notice,/Steam/)
+ await assert.rejects(findPromos(options,fail,fail),/Steam/)
+ const unused=async()=>assert.fail('Steam seharusnya tidak diakses')
+ for(const opt of [{store:'gog'},{title:''}]){
+   assert.deepEqual(await findPromos({...options,...opt},itad,unused),{items:[item,other]})
+ }
+})
+test('Steam US terpisah dari ID, harga region salah dan batas permintaan memicu peringatan',async t=>{
+ const {findPromos:lookup}=await import('./store-search.mjs?regions')
+ const get=t.mock.method(globalThis,'fetch',async url=>{
+   const req=new URL(url)
+   if(req.searchParams.get('term')==='limited')return new Response(null,{status:429})
+   const price={currency:'USD',initial:1999,final:999,discount_percent:50}
+   if(req.pathname==='/api/storesearch/')return Response.json({items:[{id:1,type:'app',name:'Game',price}]})
+   return Response.json({1:{success:true,data:{price_overview:price}}})
+ })
+ const find=(region,title='Game')=>lookup({region,title,store:'steam'},async()=>[])
+ assert.equal((await find('US')).items[0].amount,9.99)
+ assert.match((await find('ID')).notice,/Steam/)
+ assert.match((await find('US','limited')).notice,/Steam/)
+ assert.match((await find('ID','next')).notice,/Steam/)
+ assert.equal(get.mock.callCount(),4)
+})
 test('panduan musik mengikuti sakelar YouTube Music',()=>{
  process.env.MUSIC_PLAYBACK_ENABLED='false'
  process.env.YOUTUBE_MUSIC_ENABLED='false'

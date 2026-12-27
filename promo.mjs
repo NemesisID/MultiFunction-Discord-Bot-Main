@@ -10,14 +10,15 @@ const priceFormats={
  ID:new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}),
  US:new Intl.NumberFormat('id-ID',{style:'currency',currency:'USD'})
 }
-export function webOffers(items,region){
- return {offers:items.map(({title,shop,cut,url,amount,expiry})=>({
+export function webOffers(items,region,notice=''){
+ const itad=process.env.ITAD_KEY?'IsThereAnyDeal API':'IsThereAnyDeal RSS'
+ const source=[...new Set(items.map(row=>row.source||itad))].join(' + ')
+ return {source,notice,offers:items.map(({title,shop,cut,url,amount,expiry})=>({
    title,shop,cut,url,expiry,price:amount===0?'GRATIS':priceFormats[region].format(amount)
  }))}
 }
-function snapshot(items,region,guild,user){
- return {...webOffers(items,region),region,guild,user,id:randomBytes(9).toString('hex'),
-   source:process.env.ITAD_KEY?'API':'RSS',timestamp:new Date().toISOString()}
+function snapshot(items,region,guild,user,notice){
+ return {...webOffers(items,region,notice),region,guild,user,id:randomBytes(9).toString('hex'),timestamp:new Date().toISOString()}
 }
 function remember(panel){
  for(const [key,value] of panels)if(value.until<=Date.now())panels.delete(key)
@@ -43,11 +44,11 @@ function render(panel,page=0){
  ]}]
  return {embeds:[{color:accent,author:{name:'KOLEGA   /   PROMO GAME'},
    title:'Diskon '+(region==='ID'?'Indonesia 🇮🇩':'Amerika Serikat 🇺🇸'),
-   description:'**Halaman '+(page+1)+' / '+pages+'**  ·  '+(start+1)+'–'+(start+fields.length)+' dari '+total+' promo',
-   fields,footer:{text:'IsThereAnyDeal '+source+' • Periksa harga dan kupon saat checkout'},timestamp}],components}
+   description:'**Halaman '+(page+1)+' / '+pages+'**  ·  '+(start+1)+'–'+(start+fields.length)+' dari '+total+' promo'+(panel.notice?'\n'+panel.notice:''),
+   fields,footer:{text:source+' • Periksa harga dan kupon saat checkout'},timestamp}],components}
 }
-export function promoPanel(items,region,guild,user){
- const panel=snapshot(items,region,guild,user)
+export function promoPanel(items,region,guild,user,notice){
+ const panel=snapshot(items,region,guild,user,notice)
  if(items.length>size)remember(panel)
  return render(panel)
 }
@@ -62,10 +63,10 @@ export function turnPromo(i,latest){
  // A reader browsing a shared notification gets a private copy.
  return {update:i.message.flags.has('Ephemeral')||panel.user===i.user.id,body:render(panel,page)}
 }
-export async function publishPromo(g,p,items){
+export async function publishPromo(g,p,items,notice){
  const batch=fresh(items,p)
  if(!batch.length)return
- const panel=snapshot(batch,p.region,g.id)
+ const panel=snapshot(batch,p.region,g.id,undefined,notice)
  await sendDeals(g,p,render(panel))
  if(batch.length>size){
    remember(panel)

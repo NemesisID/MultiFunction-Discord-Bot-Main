@@ -4,7 +4,8 @@ import {delivery,sendDeals} from './deals.mjs'
 import {promoPanel,turnPromo,publishPromo,webOffers} from './promo.mjs'
 import {Client,Events,GatewayIntentBits as Intent} from 'discord.js'
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
-import {commands,offers} from './core.mjs'
+import {commands} from './core.mjs'
+import {findPromos} from './store-search.mjs'
 import {startAudio,music,checkListeners,status,restore} from './music.mjs'
 import {label,youtubeSearch} from './lavalink.mjs'
 import {playerPanel,searchPanel,choose,picked} from './panel.mjs'
@@ -42,7 +43,7 @@ async function promo(i,s,admin,web=false){
    const c=i.guild.channels.cache.get(s.promo.channel)
    const perms=c?.permissionsFor(i.member)
    if(!perms?.has(['ViewChannel','SendMessages'])||s.promo.delivery==='webhook'&&!perms.has('ManageWebhooks'))return 'Periksa akses ke channel promo dan izin Manage Webhooks.'
-   await sendDeals(i.guild,s.promo,response('Promo game','Uji pengiriman berhasil. Notifikasi IsThereAnyDeal akan muncul di sini.'))
+   await sendDeals(i.guild,s.promo,response('Promo game','Uji pengiriman berhasil. Notifikasi promo akan muncul di sini.'))
    return 'Pesan uji dikirim ke <#'+c.id+'>.'
  }
  const p={region:o.getString('region')||s.promo?.region||'ID',store:o.getString('toko')||'semua',title:o.getString('judul')?.trim(),min:o.getInteger('diskon')||1}
@@ -54,24 +55,28 @@ async function promo(i,s,admin,web=false){
    if(!sender?.has(['ViewChannel','SendMessages']))return 'Pilih channel yang dapat Anda gunakan.'
    if(p.delivery==='webhook'&&(!sender.has('ManageWebhooks')||!bot?.has('ManageWebhooks')))return 'Webhook memerlukan izin Manage Webhooks untuk Anda dan Kolega di channel tujuan.'
    if(!bot?.has(['ViewChannel','SendMessages','EmbedLinks']))return 'Kolega perlu izin melihat, mengirim, dan menyematkan tautan di channel itu.'
-   const items=await offers(p)
+   const result=await findPromos(p)
    await delivery(channel,i.guild.members.me,p.delivery)
    Object.assign(p,{channel:channel.id,minutes:o.getInteger('menit')||60,seen:[],next:0})
    s.promo=p;save()
-   await notify(i.guild,p,items)
-   return 'Notifikasi aktif • '+settings(p)
+   await notify(i.guild,p,result)
+   return 'Notifikasi aktif • '+settings(p)+(result.notice?'\n'+result.notice:'')
  }
- const items=await offers(p)
- if(!items.length)return 'Tidak ada diskon yang cocok dengan mata uang region '+p.region+' dalam hasil pencarian. Coba judul atau toko lain.'
- return web?webOffers(items,p.region):promoPanel(items,p.region,i.guildId,i.user.id)
+ const {items,notice}=await findPromos(p)
+ if(!items.length){
+   const scope=p.title&&['semua','steam'].includes(p.store)?'Cek ejaan judul atau turunkan diskon minimum.':
+     process.env.ITAD_KEY?'Coba judul atau toko lain.':'RSS hanya memuat promo terbaru. Masukkan judul dan pilih Steam atau semua untuk mencari langsung di Steam.'
+   return (notice?notice+' ':'')+'Belum ditemukan diskon ≥ '+p.min+'% di region '+p.region+' untuk filter ini. '+scope
+ }
+ return web?webOffers(items,p.region,notice):promoPanel(items,p.region,i.guildId,i.user.id,notice)
 }
 async function notify(g,p,initial){
  if(!p||Date.now()<p.next)return
  p.next=Date.now()+p.minutes*60000
  try{
-   const items=initial||await offers(p)
+   const {items,notice}=initial||await findPromos(p)
    if(state(g.id).promo!==p)return
-   await publishPromo(g,p,items)
+   await publishPromo(g,p,items,notice)
    p.error=false
  }catch(e){console.warn('Notifikasi promo gagal',e.code||e.name);p.error=true}
  save()
@@ -169,7 +174,7 @@ client.on(Events.InteractionCreate,async i=>{
      50001:'Kolega tidak bisa mengakses channel tujuan. Periksa View Channel dan izin kategori.',
      50013:i.commandName==='autorole'?'Periksa Manage Roles, posisi role Kolega dan izin reaksi di channel panel.':'Izin Kolega di channel tujuan belum cukup. Periksa izin kategori dan channel.'
    }
-   const message=/^(Admin perlu|IsThereAnyDeal|Toko tidak)/.test(e.message)?e.message:details[e.code]||'Permintaan gagal. Periksa izin bot, batas server, dan log bot di VPS.'
+   const message=/^(Admin perlu|IsThereAnyDeal|Steam dan IsThereAnyDeal|Toko tidak)/.test(e.message)?e.message:details[e.code]||'Permintaan gagal. Periksa izin bot, batas server, dan log bot di VPS.'
    const error=reply(i,i.commandName||(i.customId?.startsWith('v:')?'voice':i.customId?.startsWith('promo:')?'promo':'music'),message)
    const body=typeof error==='string'?{content:error}:error
    await (i.deferred?i.editReply(body):i.reply({...body,flags:64})).catch(()=>{})

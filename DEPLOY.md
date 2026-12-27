@@ -121,12 +121,14 @@ Jalankan `/voice setup lobi:Lobi` sekali dengan lobi permanen dalam kategori. Ma
 
 ### Promo tanpa API key
 
-1. Uji `/promo terbaru region:ID`. RSS mencakup promo terbaru untuk ID/IDR dan US/USD. Pencarian dan filter hanya berlaku untuk isi feed, dengan cache 10 menit.
+1. Uji `/promo terbaru region:ID`. RSS mencakup promo terbaru untuk ID/IDR dan US/USD, dengan cache 10 menit. Untuk mencari di luar RSS, gunakan `/promo cari judul:Dave The Diver region:ID toko:steam`. Pilihan `semua` juga memeriksa Steam.
 2. Jalankan `/promo atur channel:#promo region:ID diskon:50 menit:60 kirim:webhook`. Bot membuat atau memakai kembali webhook **Kolega Promo** di channel tersebut. Tidak perlu menyalin URL webhook. Gunakan `kirim:bot` untuk pengiriman biasa.
 3. Cek `/promo status` dan gunakan `/promo uji` untuk mengirim satu pesan uji. Bot memeriksa feed setiap 15–1440 menit sesuai pengaturan. Seluruh promo baru dalam satu pemeriksaan bisa dibuka per enam hasil. Bot mencatatnya setelah pengiriman berhasil.
 4. Satu server memiliki satu aturan. `/promo mati` menghentikan pengiriman. Webhook tetap ada dan dapat dihapus melalui pengaturan Integrations Discord.
 
 ### Menelusuri halaman promo
+
+Jika ada judul dan toko Steam atau semua, Kolega mencari kandidat lewat Steam Store dan memeriksa harga regional dalam satu permintaan gabungan. Ini berlaku juga untuk notifikasi dengan filter judul dan pencarian di dashboard. Tidak perlu kunci Steam. Hasil regional disimpan lima menit. Endpoint toko bisa berubah atau membatasi permintaan. Jika satu sumber gagal, Kolega menampilkan hasil yang masih tersedia dan memberi tahu pengguna saat pencarian. Tanpa kunci IsThereAnyDeal, cakupan toko selain Steam tetap mengikuti RSS.
 
 Gunakan `/promo terbaru` atau `/promo cari`. Jika hasilnya lebih dari enam, tombol **Awal**, **Sebelumnya**, **Berikutnya**, dan **Akhir** muncul di bawah daftar. Pemanggil perintah mengubah halaman pesan asli. Anggota lain dan pembaca notifikasi membuka salinan pribadi. Untuk webhook biasa, Kolega mengirim tombol lewat pesan pendamping di channel yang sama. Pastikan Kolega bisa mengirim pesan di sana.
 
