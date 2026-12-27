@@ -211,13 +211,13 @@ test('nama dari perintah, dashboard dan modal tetap ada setelah ruang kosong dan
    const restored=JSON.parse(persisted)
    assert.deepEqual(restored.rooms,{})
    assert.equal(await createRoom(guild,restored,'A'),via==='modal'?'Kafe 🎧':'Ruang sore')
-   assert.equal(await createRoom(guild,restored,'B'),'🎧 User B')
-   assert.equal(await createRoom(guild,{rooms:{}},'A'),'🎧 User A')
+   assert.equal(await createRoom(guild,restored,'B'),'User B Channel')
+   assert.equal(await createRoom(guild,{rooms:{}},'A'),'User A Channel')
  }
 })
 test('sinkronisasi setelah offline menyimpan perubahan nama sebelum transfer, tanpa menyalin nama bawaan',async()=>{
  const {s,c,guild}=fixture()
- c.name=s.rooms.room.lastName='🎧 User A'
+ c.name=s.rooms.room.lastName='User A Channel'
  await reconcile(guild,s,()=>assert.fail('nama tetap'),c.id)
  assert.equal(s.roomNames,undefined)
  c.name='Nama saat offline'
